@@ -445,6 +445,43 @@ async function sendAttachment(response, book, screen, file) {
   });
 }
 
+export const APP_METHODS = new Set([
+  "isMulti",
+  "listProducts",
+  "project",
+  "screens",
+  "screen",
+  "screenHtml",
+  "bodyHtml",
+  "composedHtml",
+  "parts",
+  "partMeta",
+  "partHtml",
+  "components",
+  "component",
+  "png",
+  "proposals",
+  "proposal",
+  "searchScreens",
+]);
+
+function readOnly(methods) {
+  return Object.fromEntries(
+    Object.entries(methods).map(([name, run]) => [
+      name,
+      APP_METHODS.has(name)
+        ? run
+        : () => {
+            throw Object.assign(new Error(`an app can only read; ${name} is not allowed`), { status: 403 });
+          },
+    ]),
+  );
+}
+
+function methodsFor(methods, user) {
+  return user?.app ? readOnly(methods) : methods;
+}
+
 async function rpcCall(request, response, methods, user = null) {
   const body = await readBody(request, 40_000_000);
   const method = String(body.method ?? "");
@@ -477,7 +514,7 @@ function previewOf(body) {
 const LOCAL_LOGIN = "local";
 
 function rememberPerson(seen, user) {
-  if (!user?.login || user.via || user.login === LOCAL_LOGIN) return;
+  if (!user?.login || user.via || user.app || user.login === LOCAL_LOGIN) return;
   seen.set(user.login.toLowerCase(), { login: user.login, name: user.name || user.login, avatar: user.avatar ?? null });
 }
 
@@ -490,7 +527,7 @@ async function peopleOf({ book, people, seen, user }) {
   };
   const listed = people ? await people().catch(() => []) : [];
   for (const person of listed) add(person.login, person.name, person.avatar);
-  if (user && !user.via) add(user.login, user.name, user.avatar);
+  if (user && !user.via && !user.app) add(user.login, user.name, user.avatar);
   for (const person of seen.values()) add(person.login, person.name, person.avatar);
   for (const entry of await book.allComments()) if (entry.kind === "human") add(entry.login, entry.author, null);
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.login.localeCompare(b.login));
@@ -503,7 +540,8 @@ async function knownLogins(context) {
 async function apiRoute({ book, key, live, ai, auth, request, response, path, url, user, people = null, seen = new Map(), makeThumb = defaultThumb, takeShot = defaultShot }) {
   const language = languageOf(request);
   let match;
-  if (request.method === "POST" && path === "/api/rpc") return rpcCall(request, response, bookMethods(book, live, key), user);
+  if (request.method === "POST" && path === "/api/rpc") return rpcCall(request, response, methodsFor(bookMethods(book, live, key), user), user);
+  if (user?.app) return send(response, 403, { error: "an app can only read" });
   if (path.startsWith("/api/ai/")) {
     if (!ai) return send(response, 404, { error: "the AI is not turned on in this Screenbook" });
     return ai.route({ request, response, path, readBody, book, product: key, user: user ?? (auth ? null : { login: "local", name: translate(language, "You") }) });
@@ -825,11 +863,18 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
       return send(response, 200, productsPage(languageOf(request), await productSummaries(store)), TYPES[".html"]);
     }
     if (request.method === "POST" && path === "/api/rpc") {
-      return rpcCall(request, response, {
-        isMulti: () => true,
-        listProducts: () => listProducts(store),
-        createProduct: (input) => createProduct(store, input ?? {}).finally(() => (multi = null)),
-      });
+      return rpcCall(
+        request,
+        response,
+        methodsFor(
+          {
+            isMulti: () => true,
+            listProducts: () => listProducts(store),
+            createProduct: (input) => createProduct(store, input ?? {}).finally(() => (multi = null)),
+          },
+          user,
+        ),
+      );
     }
     if (request.method === "GET" && path === "/api/products") {
       return send(response, 200, await listProducts(store));

@@ -7,7 +7,7 @@ import { generateKeyPairSync, createVerify } from "node:crypto";
 import { localStore } from "../src/store/local.js";
 import { Book } from "../src/book.js";
 import { createViewerServer } from "../src/server.js";
-import { createAuth, sealSession, openSession } from "../src/auth.js";
+import { createAuth, sealSession, openSession, trustedAppsFrom } from "../src/auth.js";
 import { appJwt } from "../src/github-app.js";
 import { appManifest } from "../src/create-app.js";
 
@@ -144,4 +144,83 @@ test("the chat's GitHub token reaches only the presence door, and only for peopl
   } finally {
     tokenServer.close();
   }
+});
+
+test("the trusted app reads through the RPC door, and every other app, repository or write is refused", async () => {
+  const github = async (url, { headers }) => {
+    const token = headers.Authorization.replace("Bearer ", "");
+    if (url === "https://api.github.com/user") {
+      if (token.startsWith("ghs_")) return new Response(JSON.stringify({ message: "Resource not accessible by integration" }), { status: 403 });
+      return new Response(JSON.stringify({ login: "marina", name: "Marina Souza" }), { status: 200 });
+    }
+    if (url === "https://api.github.com/graphql") {
+      const login = token === "ghs_other" ? "someone-else[bot]" : "acme-agents[bot]";
+      return new Response(JSON.stringify({ data: { viewer: { login } } }), { status: 200 });
+    }
+    if (url.startsWith("https://api.github.com/installation/repositories")) {
+      const repositories = token === "ghs_blind" ? [{ full_name: "acme/agents" }] : [{ full_name: "acme/screenbooks" }];
+      return new Response(JSON.stringify({ repositories }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const appAuth = createAuth({
+    clientId: "id",
+    clientSecret: "secret",
+    sessionSecret: SECRET,
+    canRead: async (login) => login === "marina",
+    trustedApps: ["acme-agents[bot]"],
+    appRepo: "acme/screenbooks",
+    fetchImpl: github,
+  });
+  const appServer = createViewerServer({ store, auth: appAuth });
+  await new Promise((resolve) => appServer.listen(0, "127.0.0.1", resolve));
+  const appBase = `http://127.0.0.1:${appServer.address().port}`;
+  const rpc = (token, method, args = []) =>
+    fetch(`${appBase}/api/rpc`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ method, args }),
+    });
+  try {
+    const screens = await rpc("ghs_good", "screens");
+    assert.equal(screens.status, 200);
+    assert.ok((await screens.json()).result.some((screen) => screen.name === "List"));
+    assert.equal((await rpc("ghs_other", "screens")).status, 401);
+    assert.equal((await rpc("ghs_blind", "screens")).status, 401);
+    for (const method of ["writeScreen", "comment", "approve", "archive", "share", "setPresence", "applyBoard"]) {
+      assert.equal((await rpc("ghs_good", method, [{}])).status, 403, method);
+    }
+    const presence = await fetch(`${appBase}/api/presence`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer ghs_good" },
+      body: JSON.stringify({ handle: "claude", session: "video", action: "reading" }),
+    });
+    assert.equal(presence.status, 403);
+    assert.equal((await rpc("person-token", "screens")).status, 200);
+    const people = await (await fetch(`${appBase}/api/people`, { headers: { Cookie: session } })).json();
+    assert.ok(!people.some((person) => person.login.endsWith("[bot]")));
+  } finally {
+    appServer.close();
+  }
+});
+
+test("without the trusted app setting, an app token is refused like any stranger", async () => {
+  const github = async (url) =>
+    url === "https://api.github.com/user"
+      ? new Response("{}", { status: 403 })
+      : new Response(JSON.stringify({ data: { viewer: { login: "acme-agents[bot]" } }, repositories: [{ full_name: "acme/screenbooks" }] }), { status: 200 });
+  const plainAuth = createAuth({ clientId: "id", clientSecret: "secret", sessionSecret: SECRET, fetchImpl: github });
+  const plainServer = createViewerServer({ store, auth: plainAuth });
+  await new Promise((resolve) => plainServer.listen(0, "127.0.0.1", resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${plainServer.address().port}/api/rpc`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer ghs_good" },
+      body: JSON.stringify({ method: "screens", args: [] }),
+    });
+    assert.equal(response.status, 401);
+  } finally {
+    plainServer.close();
+  }
+  assert.deepEqual(trustedAppsFrom(" acme-agents[bot] , ,other[bot]"), ["acme-agents[bot]", "other[bot]"]);
 });
