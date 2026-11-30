@@ -541,7 +541,6 @@ async function apiRoute({ book, key, live, ai, auth, request, response, path, ur
   const language = languageOf(request);
   let match;
   if (request.method === "POST" && path === "/api/rpc") return rpcCall(request, response, methodsFor(bookMethods(book, live, key), user), user);
-  if (user?.app) return send(response, 403, { error: "an app can only read" });
   if (path.startsWith("/api/ai/")) {
     if (!ai) return send(response, 404, { error: "the AI is not turned on in this Screenbook" });
     return ai.route({ request, response, path, readBody, book, product: key, user: user ?? (auth ? null : { login: "local", name: translate(language, "You") }) });
@@ -849,6 +848,7 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
       return auth.redirect(response, `/auth/login?next=${encodeURIComponent(url.pathname + url.search)}`);
     }
 
+    if (user?.app && !(request.method === "POST" && /(^|\/)api\/rpc$/.test(path))) return send(response, 403, { error: "an app can only read" });
     if (request.method === "POST" && path === "/api/keys/revoke" && user && !user.via) return send(response, 200, { revoked: await keys.revokeAll(user.login) });
     rememberPerson(seen, user);
 

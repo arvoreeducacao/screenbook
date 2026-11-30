@@ -196,6 +196,12 @@ test("the trusted app reads through the RPC door, and every other app, repositor
       body: JSON.stringify({ handle: "claude", session: "video", action: "reading" }),
     });
     assert.equal(presence.status, 403);
+    const products = await fetch(`${appBase}/api/products`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer ghs_good" },
+      body: JSON.stringify({ name: "Sneaky" }),
+    });
+    assert.ok([401, 403].includes(products.status));
     assert.equal((await rpc("person-token", "screens")).status, 200);
     const people = await (await fetch(`${appBase}/api/people`, { headers: { Cookie: session } })).json();
     assert.ok(!people.some((person) => person.login.endsWith("[bot]")));
