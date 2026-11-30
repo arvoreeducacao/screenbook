@@ -8,6 +8,7 @@ const SESSION_DAYS = 14;
 const TOKEN_TRUST_MS = 10 * 60 * 1000;
 const TOKEN_DOUBT_MS = 60 * 1000;
 const TOKENS_REMEMBERED = 500;
+const INSTALLATION_PAGES = 10;
 
 function sign(value, secret) {
   return createHmac("sha256", secret).update(value).digest("base64url");
@@ -52,10 +53,24 @@ export function authFromEnvironment(env = process.env) {
     clientSecret,
     sessionSecret: env.SCREENBOOK_SESSION_SECRET,
     publicUrl: env.SCREENBOOK_PUBLIC_URL?.replace(/\/+$/, "") ?? null,
+    trustedApps: trustedAppsFrom(env.SCREENBOOK_TRUSTED_APPS),
+    appRepo: env.SCREENBOOK_ACCESS_REPO ?? null,
   };
 }
 
-export function createAuth({ clientId, clientSecret, sessionSecret, publicUrl, canRead, fetchImpl = fetch }) {
+export function trustedAppsFrom(value) {
+  return String(value ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+function nextPage(link) {
+  const next = String(link ?? "").match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null;
+  return next?.startsWith("https://api.github.com/") ? next : null;
+}
+
+export function createAuth({ clientId, clientSecret, sessionSecret, publicUrl, canRead, trustedApps = [], appRepo = null, fetchImpl = fetch }) {
   function origin(request) {
     if (publicUrl) return publicUrl;
     const proto = request.headers["x-forwarded-proto"] ?? "http";
@@ -99,8 +114,47 @@ export function createAuth({ clientId, clientSecret, sessionSecret, publicUrl, c
     const response = await fetchImpl("https://api.github.com/user", {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/vnd.github+json" },
     });
-    if (!response.ok) throw new Error(`GitHub /user answered ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`GitHub /user answered ${response.status}`), { status: response.status });
     return response.json();
+  }
+
+  function github(token, url, init = {}) {
+    return fetchImpl(url, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...init.headers },
+    });
+  }
+
+  async function appLogin(token) {
+    const response = await github(token, "https://api.github.com/graphql", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "query { viewer { login } }" }),
+    });
+    if (!response.ok) return null;
+    const login = (await response.json())?.data?.viewer?.login;
+    return typeof login === "string" ? login : null;
+  }
+
+  async function installationSees(token, repo) {
+    const wanted = repo.toLowerCase();
+    let url = "https://api.github.com/installation/repositories?per_page=100";
+    for (let page = 0; url && page < INSTALLATION_PAGES; page += 1) {
+      const response = await github(token, url);
+      if (!response.ok) return false;
+      const body = await response.json();
+      if ((body?.repositories ?? []).some((entry) => String(entry?.full_name ?? "").toLowerCase() === wanted)) return true;
+      url = nextPage(response.headers.get("link"));
+    }
+    return false;
+  }
+
+  async function trustedApp(token) {
+    if (!trustedApps.length || !appRepo) return null;
+    const login = await appLogin(token);
+    if (!login || !trustedApps.includes(login)) return null;
+    if (!(await installationSees(token, appRepo))) return null;
+    return { login, name: login, avatar: null, app: true };
   }
 
   const tokens = new Map();
@@ -110,8 +164,9 @@ export function createAuth({ clientId, clientSecret, sessionSecret, publicUrl, c
       const account = await profile(token);
       if (canRead && !(await canRead(account.login))) return null;
       return { login: account.login, name: account.name || account.login, avatar: account.avatar_url };
-    } catch {
-      return null;
+    } catch (error) {
+      if (error.status !== 403) return null;
+      return trustedApp(token).catch(() => null);
     }
   }
 

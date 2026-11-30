@@ -121,6 +121,7 @@ docker run -p 4600:4600 \
 | `SCREENBOOK_STORE` | Where the screens live (`dir:`, `s3://`, `https://`). Same as `--store`. |
 | `SCREENBOOK_GITHUB_CLIENT_ID`, `SCREENBOOK_GITHUB_CLIENT_SECRET`, `SCREENBOOK_SESSION_SECRET` | Turn on GitHub login. Without them the server has no login and binds to `127.0.0.1`. |
 | `SCREENBOOK_ACCESS_REPO` | `owner/repo`: only people who can read this repository get in. |
+| `SCREENBOOK_TRUSTED_APPS` | Comma-separated GitHub App logins (`my-agents[bot]`) that may read the Screenbook with an installation token. Needs `SCREENBOOK_ACCESS_REPO`. Empty or unset: apps are refused. |
 | `SCREENBOOK_PUBLIC_URL` | The public address, for login callbacks and links. |
 | `SCREENBOOK_GITHUB_APP_ID`, `SCREENBOOK_GITHUB_APP_PRIVATE_KEY` | GitHub App credentials, for a GitHub store. |
 | `SCREENBOOK_AI` | `off` disables the built-in AI. |
@@ -134,6 +135,7 @@ The interface follows the browser's language: English by default, Portuguese (pt
 
 - **No login, no exposure.** Without the GitHub login variables, `serve` binds to `127.0.0.1` only. Do not put it behind a public address like that.
 - **Access follows a GitHub repository.** With login on, only accounts that can read `SCREENBOOK_ACCESS_REPO` (or the store's repository) get in. Agents authenticate with a Screenbook key: the first call from a chat opens the browser once (`screenbook login --store https://…` does it by hand), the person confirms on a `/connect` page, and the key is saved in `~/.config/screenbook/credentials.json` on that computer only. Keys last 180 days, never touch GitHub, and `POST /api/keys/revoke` revokes all of a person's keys.
+- **A trusted app only reads.** An installation token gets in only when GitHub names it as one of `SCREENBOOK_TRUSTED_APPS` and the installation can see `SCREENBOOK_ACCESS_REPO`. It reaches only `/api/rpc`, calls only the reading functions (project, screens, screen HTML, parts, components, PNG, proposals, search), and gets 403 for everything else. It never shows up among the people you can mention. A token that was checked is trusted for 10 minutes, so removing the app's access takes up to 10 minutes to apply.
 - **Screens are sandboxed.** Screen HTML is served with `Content-Security-Policy: sandbox`, so a drawing cannot call the viewer's API or read its cookies. Writes accept JSON only.
 - **Each person's Claude account stays theirs.** The built-in AI keeps each person's Claude credentials encrypted with AES-256-GCM under a key derived from `SCREENBOOK_SESSION_SECRET`, runs every request in that person's own home directory, and gives the run a short-lived token scoped to that person.
 - **Public links are narrow.** A link opens one proposal for reading and commenting, expires in 30 days, can be revoked, and its comments never wake an agent.
