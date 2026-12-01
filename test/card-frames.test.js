@@ -139,3 +139,12 @@ test("the card under a point is found by its rectangle", () => {
   assert.equal(cardAt(cards, { x: 160, y: 150 }), null);
   assert.equal(cardAt(cards, null), null);
 });
+
+test("a card turns live by how big it looks on screen, so a wide screen goes live before a narrow one at the same zoom", () => {
+  const cards = [
+    { key: "desktop", left: 100, top: 100, width: 320, height: 200, scale: 1 },
+    { key: "phone", left: 500, top: 100, width: 94, height: 200, scale: 0.29 },
+  ];
+  const previous = ready({ desktop: "warm", phone: "warm" });
+  assert.deepEqual(statesOf(planCardFrames({ cards, view, scale: 0.25, previous })), { desktop: "live", phone: "image" });
+});

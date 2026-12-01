@@ -3,14 +3,14 @@ import { baseOf } from "./arrange.js";
 export const FLOW = {
   frameWidth: 320,
   caption: 26,
-  columnGap: 260,
-  rowGap: 56,
-  variantGap: 48,
-  pad: 72,
-  groupGapX: 200,
-  groupGapY: 260,
+  columnGap: 480,
+  rowGap: 160,
+  variantGap: 120,
+  pad: 160,
+  groupGapX: 480,
+  groupGapY: 480,
   portSpan: 480,
-  looseGap: 64,
+  looseGap: 120,
 };
 
 function uniqueLinks(flows, known) {
@@ -50,6 +50,14 @@ function stacksOf(nodes, linked) {
 
 function stackHeight(stack, size) {
   return stack.reduce((total, node, index) => total + (index ? size.variantGap : 0) + size.caption + node.height, 0);
+}
+
+function widthOf(node, size) {
+  return node.width ?? size.frameWidth;
+}
+
+function stackWidth(stack, size) {
+  return Math.max(...stack.map((node) => widthOf(node, size)));
 }
 
 function components(ids, links, rank) {
@@ -172,7 +180,12 @@ function untangle(columns, forward) {
 function placeComponent(members, links, stacks, rank, size) {
   const { columns, forward, back, depth } = layers(members, links, rank);
   untangle(columns, forward);
-  const step = size.frameWidth + size.columnGap;
+  const lefts = [];
+  let right = 0;
+  for (const column of columns) {
+    lefts.push(right);
+    right += Math.max(0, ...column.map((id) => stackWidth(stacks.get(id), size))) + size.columnGap;
+  }
   const top = new Map();
   const before = new Map();
   for (const link of forward) {
@@ -192,26 +205,31 @@ function placeComponent(members, links, stacks, rank, size) {
     }
   });
   const spots = new Map();
-  for (const [id, y] of top) spots.set(id, { x: depth.get(id) * step, y });
-  return { members, spots, width: columns.length * step - size.columnGap, height, forward, back: [...back] };
+  for (const [id, y] of top) spots.set(id, { x: lefts[depth.get(id)], y });
+  return { members, spots, width: right - size.columnGap, height, forward, back: [...back] };
 }
 
 function placeLoose(ids, stacks, width, size) {
-  const step = size.frameWidth + size.looseGap;
-  const perRow = Math.max(1, Math.floor((width + size.looseGap) / step));
   const spots = new Map();
+  let x = 0;
   let y = 0;
   let rowHeight = 0;
-  ids.forEach((id, index) => {
-    if (index && index % perRow === 0) {
+  let widest = 0;
+  for (const id of ids) {
+    const stack = stacks.get(id);
+    const stackRight = x + stackWidth(stack, size);
+    if (x && stackRight > width) {
+      x = 0;
       y += rowHeight + size.rowGap;
       rowHeight = 0;
     }
-    spots.set(id, { x: (index % perRow) * step, y });
-    rowHeight = Math.max(rowHeight, stackHeight(stacks.get(id), size));
-  });
-  const columns = Math.min(ids.length, perRow);
-  return { members: ids, spots, width: columns * step - size.looseGap, height: y + rowHeight, forward: [], back: [], loose: true };
+    spots.set(id, { x, y });
+    x += stackWidth(stack, size);
+    widest = Math.max(widest, x);
+    x += size.looseGap;
+    rowHeight = Math.max(rowHeight, stackHeight(stack, size));
+  }
+  return { members: ids, spots, width: widest, height: y + rowHeight, forward: [], back: [], loose: true };
 }
 
 function shelve(blocks, size) {
@@ -253,7 +271,7 @@ function route(edges, boxes, size) {
   for (const [id, list] of leaving) {
     list.sort((a, b) => centre(a.to) - centre(b.to));
     const box = boxes.get(id);
-    spread(list.length, box.y, box.height, size.portSpan).forEach((y, index) => (list[index].start = { x: box.x + size.frameWidth, y }));
+    spread(list.length, box.y, box.height, size.portSpan).forEach((y, index) => (list[index].start = { x: box.x + box.width, y }));
   }
   for (const [id, list] of arriving) {
     list.sort((a, b) => a.start.y - b.start.y);
@@ -265,7 +283,7 @@ function route(edges, boxes, size) {
       const from = boxes.get(edge.from);
       const to = boxes.get(edge.to);
       if (from.x === to.x) {
-        const side = from.x + size.frameWidth;
+        const side = from.x + from.width;
         const y1 = from.y + Math.min(from.height, size.portSpan) / 2;
         const y2 = to.y + Math.min(to.height, size.portSpan) / 2;
         const bulge = side + 70 + Math.min(120, Math.abs(y2 - y1) * 0.1);
@@ -275,8 +293,8 @@ function route(edges, boxes, size) {
         edge.labelAt = { x: bulge + 8, y: (y1 + y2) / 2, anchor: "start" };
         continue;
       }
-      const x1 = from.x + size.frameWidth / 2;
-      const x2 = to.x + size.frameWidth / 2;
+      const x1 = from.x + from.width / 2;
+      const x2 = to.x + to.width / 2;
       const lift = 90 + Math.abs(x1 - x2) * 0.12;
       edge.start = { x: x1, y: from.y };
       edge.end = { x: x2, y: to.y };
@@ -298,7 +316,8 @@ export function layoutFlow({ nodes, flows, size: custom } = {}) {
   const linked = new Set(links.flatMap((link) => [link.from, link.to]));
   const stacks = stacksOf(nodes, linked);
   const blocks = components([...linked].filter((id) => stacks.has(id)), links, rank).map((members) => placeComponent(members, links, stacks, rank, size));
-  const widest = Math.max(size.frameWidth * 4 + size.looseGap * 3, ...blocks.map((block) => block.width));
+  const typical = Math.max(size.frameWidth, ...nodes.map((node) => widthOf(node, size)));
+  const widest = Math.max(typical * 4 + size.looseGap * 3, ...blocks.map((block) => block.width));
   const alone = [...stacks.keys()].filter((id) => !linked.has(id)).sort((a, b) => rank.get(a) - rank.get(b));
   const limit = shelve(blocks, size);
   if (alone.length) {
@@ -316,7 +335,7 @@ export function layoutFlow({ nodes, flows, size: custom } = {}) {
       stacks.get(id).forEach((node, index) => {
         if (index) y += size.variantGap;
         positions.set(node.id, { x, y });
-        if (!index) boxes.set(id, { x, y: y + size.caption, height: node.height });
+        if (!index) boxes.set(id, { x, y: y + size.caption, width: widthOf(node, size), height: node.height });
         y += size.caption + node.height;
       });
     }

@@ -38,7 +38,8 @@ export function cardAt(cards, point) {
   return hit?.key ?? null;
 }
 
-function wantedState(row, scale, target, now) {
+function wantedState(row, viewScale, target, now) {
+  const scale = row.card.scale ?? viewScale;
   if (row.card.key === target) return "live";
   if (scale < DROP_SCALE) return "image";
   if (!row.inRing) return row.held && now - row.outsideSince < RING_GRACE_MS ? "warm" : "image";

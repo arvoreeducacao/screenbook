@@ -173,9 +173,19 @@ test("the agent reads a screen from top to bottom and its new screen is reserved
     { item: { screen: { id: "b", section: "deals" }, proposal: { id: "p" } }, x: 400, y: 0, width: 300, height: 200, reach: 340 },
     { item: { screen: { id: "c", section: "other" }, proposal: null }, x: 0, y: 500, width: 300, height: 180, reach: 300 },
   ];
-  assert.deepEqual(ghostRect({ section: "other" }, placed, 300), { x: 360, y: 500, width: 300, height: 188 });
-  assert.deepEqual(ghostRect({ proposal: "p", section: "deals" }, placed, 300), { x: 800, y: 0, width: 300, height: 188 });
-  assert.deepEqual(ghostRect({ variantOf: "a" }, placed, 300), { x: 0, y: 260, width: 300, height: 188 });
+  assert.deepEqual(ghostRect({ section: "other" }, placed, 300), { x: 420, y: 500, width: 300, height: 188 });
+  assert.deepEqual(ghostRect({ proposal: "p", section: "deals" }, placed, 300), { x: 860, y: 0, width: 300, height: 188 });
+  assert.deepEqual(ghostRect({ variantOf: "a" }, placed, 300), { x: 0, y: 320, width: 300, height: 188 });
+});
+
+test("the reserved screen takes the size of the screen it lands next to", () => {
+  const placed = [
+    { item: { screen: { id: "phone", section: "app" }, proposal: null }, x: 0, y: 0, width: 375, height: 812, reach: 375 },
+    { item: { screen: { id: "desk", section: "site" }, proposal: null }, x: 0, y: 1000, width: 1280, height: 800, reach: 1280 },
+  ];
+  assert.deepEqual(ghostRect({ section: "app" }, placed), { x: 495, y: 0, width: 375, height: 234 });
+  assert.deepEqual(ghostRect({ variantOf: "desk" }, placed), { x: 0, y: 1920, width: 1280, height: 800 });
+  assert.deepEqual(ghostRect({}, []), { x: 0, y: 0, width: 1280, height: 800 });
 });
 
 test("following the agent frames the screen it works on, its proposal or its spot on the board, and stays put while it looks around", () => {
@@ -185,7 +195,7 @@ test("following the agent frames the screen it works on, its proposal or its spo
     { item: { screen: { id: "c", section: "deals" }, version: 1, proposal: { id: "p" } }, x: 800, y: 100, width: 300, height: 240, reach: 300 },
   ];
   assert.deepEqual(agentFocus({ action: "reading", screen: "b", version: 2 }, placed), { box: { left: 400, top: 0, right: 700, bottom: 200 } });
-  assert.deepEqual(agentFocus({ action: "drawing", screen: "new", proposal: "p", section: "deals" }, placed), { box: { left: 1160, top: 100, right: 1460, bottom: 288 } });
+  assert.deepEqual(agentFocus({ action: "drawing", screen: "new", proposal: "p", section: "deals" }, placed), { box: { left: 1220, top: 100, right: 1520, bottom: 288 } });
   assert.deepEqual(agentFocus({ action: "reading", proposal: "p" }, placed), { box: { left: 400, top: 0, right: 1100, bottom: 340 } });
   assert.equal(agentFocus({ action: "looking" }, placed), null);
   assert.equal(agentFocus({ action: "searching" }, placed), null);
