@@ -23,7 +23,7 @@ const VERBS = {
   drew: "drew",
 };
 const READ_MS = 9000;
-const GHOST_GAP = 60;
+const GHOST_GAP = 120;
 const WAVE_STEP_PX = 6;
 const WAVE_TURNS = 4;
 const WAVE_WINDOW_MS = 800;
@@ -75,21 +75,25 @@ export function agentSpot(activity, now = Date.now()) {
   return { rx: 0.62, ry: 0.36 };
 }
 
-export function ghostRect(activity, placed, frameWidth) {
-  const width = frameWidth;
-  const height = Math.round(frameWidth * (800 / 1280));
+const GHOST_WIDTH = 1280;
+
+function ghostSize(width) {
+  return { width, height: Math.round(width * (800 / 1280)) };
+}
+
+export function ghostRect(activity, placed, fallbackWidth = GHOST_WIDTH) {
   const sameScreen = (entry, id) => entry.item.screen.id === id;
   const base = activity.variantOf ? placed.filter((entry) => sameScreen(entry, activity.variantOf)).at(-1) : null;
   if (base) {
     const below = placed.filter((entry) => entry.item.screen.variantOf === activity.variantOf || entry === base).sort((a, b) => b.y + b.height - (a.y + a.height))[0] ?? base;
-    return { x: base.x, y: below.y + below.height + GHOST_GAP, width, height };
+    return { x: base.x, y: below.y + below.height + GHOST_GAP, ...ghostSize(base.width) };
   }
   const after = activity.after ? placed.find((entry) => sameScreen(entry, activity.after)) : null;
   const inSection = activity.section ? placed.filter((entry) => entry.item.screen.section === activity.section && !entry.item.screen.variantOf) : [];
   const inProposal = activity.proposal ? placed.filter((entry) => entry.item.proposal?.id === activity.proposal) : [];
   const anchor = after ?? inProposal.at(-1) ?? inSection.sort((a, b) => a.x + a.width - (b.x + b.width)).at(-1) ?? placed.at(-1);
-  if (!anchor) return { x: 0, y: 0, width, height };
-  return { x: anchor.x + (anchor.reach ?? anchor.width) + GHOST_GAP, y: anchor.y, width, height };
+  if (!anchor) return { x: 0, y: 0, ...ghostSize(fallbackWidth) };
+  return { x: anchor.x + (anchor.reach ?? anchor.width) + GHOST_GAP, y: anchor.y, ...ghostSize(anchor.width) };
 }
 
 function findPlaced(placed, screen, version) {
@@ -114,7 +118,7 @@ export function agentFocus(activity, placed, { page = null, boardPage = false } 
   if (activity.screen) {
     const entry = findPlaced(placed, activity.screen, activity.version);
     if (entry) return { box: boxAround([entry]) };
-    if (activity.action === "drawing" && placed.length) return { box: boxAround([ghostRect(activity, placed, placed[0].width)]) };
+    if (activity.action === "drawing" && placed.length) return { box: boxAround([ghostRect(activity, placed)]) };
   }
   const inProposal = activity.proposal ? boxAround(placed.filter((entry) => entry.item.proposal?.id === activity.proposal)) : null;
   return inProposal ? { box: inProposal } : null;
@@ -493,7 +497,7 @@ export function startLive({ base, state, viewport, people, myName, screenName, o
         return { x: entry.x + spot.rx * entry.width, y: entry.y + spot.ry * entry.height };
       }
       if (activity.action === "drawing" && state.placed.length) {
-        const ghost = ghostRect(activity, state.placed, state.placed[0].width);
+        const ghost = ghostRect(activity, state.placed);
         agent.ghost = ghost;
         const spot = agentSpot(activity);
         return { x: ghost.x + spot.rx * ghost.width, y: ghost.y + spot.ry * ghost.height };

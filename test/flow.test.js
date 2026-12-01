@@ -93,3 +93,23 @@ test("a screen that only leads somewhere sits right before where it leads", () =
   assert.equal(column(layout, "d"), 3);
   assert.equal(column(layout, "shortcut"), 2);
 });
+
+test("each column is as wide as its widest screen and links leave from the screen's right edge", () => {
+  const layout = layoutFlow({
+    nodes: [node("phone", { width: 375, height: 812 }), node("desktop", { width: 1280, height: 800 }), node("after", { width: 375, height: 812 })],
+    flows: [link("phone", "desktop"), link("desktop", "after")],
+  });
+  const x = (id) => layout.positions.get(id).x;
+  assert.equal(x("desktop") - x("phone"), 375 + FLOW.columnGap);
+  assert.equal(x("after") - x("desktop"), 1280 + FLOW.columnGap);
+  const leaving = layout.edges.find((edge) => edge.from === "desktop");
+  assert.equal(leaving.start.x, x("desktop") + 1280);
+  assert.equal(layout.groups[0].box.width, 375 + 1280 + 375 + 2 * FLOW.columnGap + 2 * FLOW.pad);
+});
+
+test("unlinked screens of different widths wrap by width, not by count", () => {
+  const layout = layoutFlow({ nodes: ["a", "b", "c", "d", "e"].map((id) => node(id, { width: 1280, height: 800 })), flows: [] });
+  const rows = new Set(["a", "b", "c", "d", "e"].map((id) => layout.positions.get(id).y));
+  assert.equal(rows.size, 2);
+  assert.equal(layout.positions.get("b").x - layout.positions.get("a").x, 1280 + FLOW.looseGap);
+});

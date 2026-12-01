@@ -29,21 +29,21 @@ document.documentElement.lang = lang;
 
 let aiPanel = null;
 
-const FRAME_WIDTH = 320;
+const CARD_REFERENCE_WIDTH = 320;
 const BOXES_TIMEOUT_MS = 10000;
-const FRAME_GAP = 64;
+const FRAME_GAP = 120;
 const MAX_PER_ROW = 18;
-const ROW_GAP = 70;
-const VARIANT_GAP = 48;
-const TALL_FRAME = FRAME_WIDTH * 3;
+const ROW_GAP = 160;
+const VARIANT_GAP = 120;
+const TALL_RATIO = 3;
 const PHONE_MAX_WIDTH = 600;
-const SECTION_PAD = 72;
-const SECTION_GAP = 260;
+const SECTION_PAD = 160;
+const SECTION_GAP = 480;
 const ANNO_GAP = 40;
 const ANNO_WIDTH = 210;
 const ANNO_SPACE = ANNO_GAP + ANNO_WIDTH;
 const POLL_MS = 4000;
-const MIN_SCALE = 0.05;
+const MIN_SCALE = 0.02;
 const MAX_SCALE = 5;
 const WHEEL_GLIDE_MS = 50;
 const WHEEL_SETTLED = 0.002;
@@ -463,11 +463,12 @@ function scheduleSharpen() {
 }
 
 function sharpenVisible() {
-  const wanted = FRAME_WIDTH * state.scale * (window.devicePixelRatio || 1);
+  const density = window.devicePixelRatio || 1;
   const view = viewport.getBoundingClientRect();
   world.querySelectorAll(".frame img.shot-img[data-full]:not([data-sharp])").forEach((image) => {
-    if (!image.naturalWidth || image.naturalWidth >= Number(image.dataset.width) || image.naturalWidth >= wanted * 0.95) return;
+    if (!image.naturalWidth || image.naturalWidth >= Number(image.dataset.width)) return;
     const box = image.getBoundingClientRect();
+    if (image.naturalWidth >= box.width * density * 0.95) return;
     if (box.right < view.left || box.left > view.right || box.bottom < view.top || box.top > view.bottom) return;
     image.dataset.sharp = "1";
     const full = new Image();
@@ -479,18 +480,37 @@ function sharpenVisible() {
   });
 }
 
-function frameHeight(item) {
+function frameSize(item) {
   const entry = versionEntry(item.screen, item.version);
-  return Math.round((FRAME_WIDTH * entry.height) / entry.width);
+  return { width: entry.width, height: entry.height };
+}
+
+function isTall(item) {
+  const { width, height } = frameSize(item);
+  return height > width * TALL_RATIO;
+}
+
+function cardUnit(width) {
+  return Math.max(1, width / CARD_REFERENCE_WIDTH);
+}
+
+function widestUnit(items) {
+  return cardUnit(Math.max(...items.map((item) => frameSize(item).width)));
+}
+
+function annotationSpace(item, annotated) {
+  return annotated.has(item) ? ANNO_SPACE * cardUnit(frameSize(item).width) : 0;
 }
 
 function frameElement(item, x, y) {
   const entry = versionEntry(item.screen, item.version);
-  const height = frameHeight(item);
+  const { width, height } = frameSize(item);
   const element = document.createElement("div");
   element.className = `frame ${item.kind}`;
   element.style.left = `${x}px`;
   element.style.top = `${y}px`;
+  element.style.setProperty("--card-w", `${width}px`);
+  element.style.setProperty("--unit", String(cardUnit(width)));
   const label = item.screen.name;
   const hint = item.kind === "official"
     ? t("Screen {number} · official · v{version}", { number: item.screen.number, version: item.version })
@@ -503,7 +523,7 @@ function frameElement(item, x, y) {
   const compare = lineage
     ? `<button type="button" class="lineage" title="${escapeHtml(compareLabel(base))}">${escapeHtml(lineage)}</button>`
     : base ? `<button type="button" class="prev-btn">${escapeHtml(compareLabel(base))}</button>` : "";
-  element.innerHTML = `<div class="cap">${caption}</div><div class="shot"><div class="box" style="width:${FRAME_WIDTH}px;height:${height}px"></div><div class="pins"></div><div class="annos"></div>${compare}</div>`;
+  element.innerHTML = `<div class="cap">${caption}</div><div class="shot"><div class="box" style="width:${width}px;height:${height}px"></div><div class="pins"></div><div class="annos"></div>${compare}</div>`;
   const box = element.querySelector(".box");
   for (const button of element.querySelectorAll(".prev-btn, .lineage")) {
     button.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -532,7 +552,7 @@ function frameElement(item, x, y) {
     event.stopPropagation();
     openOverlay(item.screen.id, item.version);
   });
-  return { element, height };
+  return { element, width, height };
 }
 
 function renderCanvas() {
@@ -547,7 +567,7 @@ function renderCanvas() {
     const columns = groups
       .map((group) => [group.screen, ...group.variants].map((screen) => itemsFor(screen).filter(showsDevice)).filter((row) => row.length))
       .filter((rows) => rows.length)
-      .map((rows) => (rows.flat().some((item) => frameHeight(item) > TALL_FRAME) ? [rows.flat()] : rows));
+      .map((rows) => (rows.flat().some(isTall) ? [rows.flat()] : rows));
     const items = columns.flat(2);
     if (!items.length) continue;
     const official = new Set(items.filter((item) => item.kind === "official").map((item) => item.screen.id)).size;
@@ -557,6 +577,7 @@ function renderCanvas() {
     if (section.id) frame.dataset.section = section.id;
     frame.style.left = "0px";
     frame.style.top = `${y}px`;
+    frame.style.setProperty("--unit", String(widestUnit(items)));
     frame.innerHTML = `<div class="section-head"><span class="section-name">${escapeHtml(section.name)}</span><span class="section-meta">${official ? `<i class="dot live"></i>${official}` : ""}${
       proposed ? `<i class="dot prop"></i>${proposed}` : ""
     }</span></div>`;
@@ -581,14 +602,14 @@ function renderCanvas() {
         let left = x;
         let height = 0;
         for (const item of row) {
-          const extra = annotated.has(item) ? ANNO_SPACE : 0;
+          const extra = annotationSpace(item, annotated);
           const placed = frameElement(item, left, top);
           if (extra) placed.element.dataset.annos = "";
           world.appendChild(placed.element);
-          state.placed.push({ item, element: placed.element, x: left, y: top + 26, width: FRAME_WIDTH, height: placed.height, reach: FRAME_WIDTH + extra });
+          state.placed.push({ item, element: placed.element, x: left, y: top + 26, width: placed.width, height: placed.height, reach: placed.width + extra });
           height = Math.max(height, placed.height + 26);
-          columnRight = Math.max(columnRight, left + FRAME_WIDTH + extra);
-          left += FRAME_WIDTH + extra + FRAME_GAP;
+          columnRight = Math.max(columnRight, left + placed.width + extra);
+          left += placed.width + extra + FRAME_GAP;
         }
         top += height;
       });
@@ -644,11 +665,12 @@ function renderFlow() {
     if (showsDevice(item)) items.set(screen.id, item);
   }
   const order = arrange(state.data.project.sections, [...items.values()].map((item) => item.screen)).flatMap(({ groups }) => groups.flatMap((group) => [group.screen, ...group.variants]));
-  const spread = state.showAnnotations && annotationThreads().length ? ANNO_SPACE : 0;
+  const annotated = annotatedItems([...items.values()]);
+  const spread = Math.max(0, ...[...annotated].map((item) => annotationSpace(item, annotated)));
   const { groups, positions, edges: links } = layoutFlow({
-    nodes: order.map((screen) => ({ id: screen.id, variantOf: screen.variantOf, height: frameHeight(items.get(screen.id)) })),
+    nodes: order.map((screen) => ({ id: screen.id, variantOf: screen.variantOf, ...frameSize(items.get(screen.id)) })),
     flows: state.data.flows,
-    size: { frameWidth: FRAME_WIDTH, columnGap: FLOW.columnGap + spread, looseGap: FRAME_GAP + spread },
+    size: { columnGap: FLOW.columnGap + spread, looseGap: FLOW.looseGap + spread },
   });
   for (const group of groups) {
     const frame = document.createElement("div");
@@ -658,22 +680,22 @@ function renderFlow() {
     frame.style.width = `${group.box.width}px`;
     frame.style.height = `${group.box.height}px`;
     frame.style.setProperty("--w", `${group.box.width}px`);
+    frame.style.setProperty("--unit", String(widestUnit(group.ids.map((id) => items.get(id)))));
     const title = group.loose ? t("Not linked to any screen") : flowTitle(group.ids, items);
     frame.innerHTML = `<div class="flow-head"><span class="section-name">${escapeHtml(shortLabel(title, 72))}</span><span class="section-meta">${escapeHtml(t(group.screens === 1 ? "{n} screen" : "{n} screens", { n: group.screens }))}</span></div>`;
     frame.querySelector(".flow-head").title = title;
     world.appendChild(frame);
   }
   world.appendChild(edges);
-  const annotated = annotatedItems([...items.values()]);
   for (const [id, spot] of positions) {
     const item = items.get(id);
-    const { element, height } = frameElement(item, spot.x, spot.y);
+    const { element, width, height } = frameElement(item, spot.x, spot.y);
     if (annotated.has(item)) element.dataset.annos = "";
     element.addEventListener("mouseenter", () => focusFlow(id));
     element.addEventListener("mouseleave", () => focusFlow(state.selected?.screen.id));
     element.addEventListener("click", () => focusFlow(id));
     world.appendChild(element);
-    state.placed.push({ item, element, x: spot.x, y: spot.y + 26, width: FRAME_WIDTH, height, reach: FRAME_WIDTH + (annotated.has(item) ? ANNO_SPACE : 0) });
+    state.placed.push({ item, element, x: spot.x, y: spot.y + 26, width, height, reach: width + annotationSpace(item, annotated) });
   }
   const ns = "http://www.w3.org/2000/svg";
   edges.innerHTML = `<defs><marker id="flow-arrow" class="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"/></marker><marker id="flow-arrow-on" class="flow-arrow on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>`;
@@ -841,31 +863,38 @@ function annotationCard(thread, placed, anchor) {
   return card;
 }
 
+function annotationScale(placed) {
+  return Math.min(cardUnit(placed.width), Math.max(1, 1 / state.scale));
+}
+
 function layoutAnnotations(placed, threads) {
   const layer = placed.element.querySelector(".annos");
   const ns = "http://www.w3.org/2000/svg";
   const lines = document.createElementNS(ns, "svg");
   lines.setAttribute("class", "anno-lines");
   layer.appendChild(lines);
-  const column = placed.width + ANNO_GAP;
+  const size = annotationScale(placed);
+  layer.style.setProperty("--anno-scale", String(size));
+  layer.dataset.scale = String(size);
+  const column = placed.width + ANNO_GAP * size;
   const rows = threads.map((thread) => ({ thread, anchor: annotationAnchor(thread.root, placed) })).sort((first, second) => first.anchor.y - second.anchor.y);
   let floor = 0;
   for (const { thread, anchor } of rows) {
     const card = annotationCard(thread, placed, anchor);
     card.style.left = `${column}px`;
     layer.appendChild(card);
-    const top = Math.max(floor, anchor.y - 13);
+    const top = Math.max(floor, anchor.y - 13 * size);
     card.style.top = `${top}px`;
-    floor = top + card.offsetHeight + 8;
+    floor = top + (card.offsetHeight + 8) * size;
     const group = document.createElementNS(ns, "g");
     group.setAttribute("class", "anno-line");
     group.dataset.anno = thread.root.id;
     const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", `M ${anchor.x} ${anchor.y} L ${column} ${top + 13}`);
+    path.setAttribute("d", `M ${anchor.x} ${anchor.y} L ${column} ${top + 13 * size}`);
     const dot = document.createElementNS(ns, "circle");
     dot.setAttribute("cx", anchor.x);
     dot.setAttribute("cy", anchor.y);
-    dot.setAttribute("r", 3);
+    dot.setAttribute("r", 3 * size);
     group.append(path, dot);
     lines.appendChild(group);
     if (state.annotation === thread.root.id) {
@@ -876,8 +905,27 @@ function layoutAnnotations(placed, threads) {
   }
 }
 
+let annotationScaleTimer = 0;
+
+function scheduleAnnotationScale() {
+  clearTimeout(annotationScaleTimer);
+  annotationScaleTimer = setTimeout(rescaleAnnotations, 180);
+}
+
+function rescaleAnnotations() {
+  if (!state.showAnnotations) return;
+  const stale = state.placed.some((placed) => {
+    const shown = Number(placed.element.querySelector(".annos")?.dataset.scale);
+    return shown && Math.abs(annotationScale(placed) / shown - 1) > 0.02;
+  });
+  if (stale) renderAnnotations();
+}
+
 function renderAnnotations() {
-  world.querySelectorAll(".annos").forEach((layer) => (layer.innerHTML = ""));
+  world.querySelectorAll(".annos").forEach((layer) => {
+    layer.innerHTML = "";
+    delete layer.dataset.scale;
+  });
   world.querySelectorAll(".pins .piece-hl.anno").forEach((mark) => mark.remove());
   world.querySelectorAll(".frame.anno-open").forEach((frame) => frame.classList.remove("anno-open"));
   if (!state.data || !state.showAnnotations) return;
@@ -2017,6 +2065,7 @@ function applyTransform() {
   zoom.update();
   board?.onTransform();
   scheduleSharpen();
+  scheduleAnnotationScale();
   cardFrames.update();
 }
 
@@ -2032,14 +2081,14 @@ function fit() {
   for (const node of nodes) {
     left = Math.min(left, node.offsetLeft);
     top = Math.min(top, node.offsetTop);
-    right = Math.max(right, node.offsetLeft + node.offsetWidth + ("annos" in node.dataset ? ANNO_SPACE : 0));
+    right = Math.max(right, node.offsetLeft + node.offsetWidth + ("annos" in node.dataset ? ANNO_SPACE * Number(node.style.getPropertyValue("--unit") || 1) : 0));
     bottom = Math.max(bottom, node.offsetTop + node.offsetHeight);
   }
   const inset = sidebarInset();
   const margin = canvasMargin();
   const width = viewport.clientWidth - 2 * margin.side - inset;
   const height = viewport.clientHeight - margin.top - (phone() ? margin.below : 110);
-  state.scale = Math.min(1.2, Math.max(0.1, Math.min(width / (right - left), height / (bottom - top))));
+  state.scale = Math.min(1.2, Math.max(MIN_SCALE, Math.min(width / (right - left), height / (bottom - top))));
   state.tx = inset + margin.side + (width - (right - left) * state.scale) / 2 - left * state.scale;
   state.ty = margin.top + (height - (bottom - top) * state.scale) / 2 - top * state.scale;
   applyTransform();
@@ -3291,7 +3340,8 @@ function cardFrameCards() {
       top: state.ty + placed.y * state.scale,
       width: placed.width * state.scale,
       height: placed.height * state.scale,
-      boxWidth: FRAME_WIDTH,
+      scale: (placed.width * state.scale) / CARD_REFERENCE_WIDTH,
+      boxWidth: placed.width,
       screenWidth: entry.width,
       screenHeight: entry.height,
     };
