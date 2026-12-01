@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardAt, planCardFrames, ringOf, LOAD_STALL_MS, RING_GRACE_MS } from "../viewer/card-frames.js";
+import { cardAt, frameDensity, planCardFrames, ringOf, LOAD_STALL_MS, MAX_FRAME_DENSITY, RING_GRACE_MS } from "../viewer/card-frames.js";
 
 const view = { width: 1000, height: 600 };
 
@@ -147,4 +147,15 @@ test("a card turns live by how big it looks on screen, so a wide screen goes liv
   ];
   const previous = ready({ desktop: "warm", phone: "warm" });
   assert.deepEqual(statesOf(planCardFrames({ cards, view, scale: 0.25, previous })), { desktop: "live", phone: "image" });
+});
+
+test("a live screen renders at the density it shows on screen, in half steps, so zooming past 100% stays sharp", () => {
+  const card = { boxWidth: 1366, screenWidth: 1366 };
+  assert.equal(frameDensity(card, 0.5), 1);
+  assert.equal(frameDensity(card, 1), 1);
+  assert.equal(frameDensity(card, 1.1), 1.5);
+  assert.equal(frameDensity(card, 2), 2);
+  assert.equal(frameDensity(card, 2.2), 2.5);
+  assert.equal(frameDensity(card, 9), MAX_FRAME_DENSITY);
+  assert.equal(frameDensity({ boxWidth: 320, screenWidth: 1280 }, 4), 1);
 });

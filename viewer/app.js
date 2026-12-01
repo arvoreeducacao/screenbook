@@ -459,7 +459,10 @@ let sharpenTimer = 0;
 
 function scheduleSharpen() {
   clearTimeout(sharpenTimer);
-  sharpenTimer = setTimeout(sharpenVisible, 180);
+  sharpenTimer = setTimeout(() => {
+    sharpenVisible();
+    cardFrames.sharpen();
+  }, 180);
 }
 
 function sharpenVisible() {

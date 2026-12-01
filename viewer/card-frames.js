@@ -6,6 +6,7 @@ export const RING_GRACE_MS = 2000;
 export const FAST_PAN = 1.5;
 export const LOAD_STALL_MS = 3000;
 export const LOAD_RETRIES = 3;
+export const MAX_FRAME_DENSITY = 5;
 
 const RING_MARGIN = 0.2;
 const LOOKAHEAD_MS = 400;
@@ -30,6 +31,12 @@ export function ringOf(view, velocity) {
 
 function overlaps(card, area) {
   return card.left < area.right && card.left + card.width > area.left && card.top < area.bottom && card.top + card.height > area.top;
+}
+
+export function frameDensity(card, viewScale) {
+  const onScreen = (viewScale * card.boxWidth) / card.screenWidth;
+  if (!(onScreen > 1)) return 1;
+  return Math.min(MAX_FRAME_DENSITY, Math.ceil(onScreen * 2) / 2);
 }
 
 export function cardAt(cards, point) {
@@ -123,12 +130,18 @@ export function createCardFrames({ frameUrl, cards, view, scale, translation, co
     iframe.setAttribute("aria-hidden", "true");
     iframe.style.width = `${card.screenWidth}px`;
     iframe.style.height = `${card.screenHeight}px`;
-    iframe.style.transform = `scale(${card.boxWidth / card.screenWidth})`;
     holder.appendChild(iframe);
-    const frame = { key: card.key, screen: card.screen, version: card.version, holder, iframe, box: null, state: "warm", ready: false, answered: false, attempts: 0, outsideSince: null, openedAt: clock(), waiters: new Map() };
+    const frame = { key: card.key, screen: card.screen, version: card.version, holder, iframe, box: null, state: "warm", ready: false, answered: false, attempts: 0, outsideSince: null, openedAt: clock(), waiters: new Map(), density: 1 };
+    resize(frame, card, frameDensity(card, scale()));
     iframe.src = frameUrl(card.screen, card.version);
     frames.set(card.key, frame);
     return frame;
+  }
+
+  function resize(frame, card, density) {
+    frame.density = density;
+    frame.iframe.style.zoom = density === 1 ? "" : String(density);
+    frame.iframe.style.transform = `scale(${card.boxWidth / card.screenWidth / density})`;
   }
 
   function place(frame, box) {
@@ -229,6 +242,15 @@ export function createCardFrames({ frameUrl, cards, view, scale, translation, co
 
   return {
     update: schedule,
+    sharpen() {
+      const byKey = new Map(cards().map((card) => [card.key, card]));
+      for (const frame of frames.values()) {
+        const card = byKey.get(frame.key);
+        if (!card) continue;
+        const density = frameDensity(card, scale());
+        if (density !== frame.density) resize(frame, card, density);
+      }
+    },
     point(position) {
       const now = clock();
       if (position && pointer && now > pointer.at) pointerVelocity = { x: (position.x - pointer.x) / (now - pointer.at), y: (position.y - pointer.y) / (now - pointer.at) };
