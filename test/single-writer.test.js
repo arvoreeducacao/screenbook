@@ -19,6 +19,7 @@ function countingStore(files) {
       return files.has(path) ? Buffer.from(files.get(path)) : null;
     },
     async write(path, data) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
       files.set(path, Buffer.from(data));
     },
     async list(prefix) {
@@ -54,6 +55,16 @@ test("a write during a slow read wins over the read", async () => {
   await store.write("crm/project.json", '{"name":"new"}');
   await reading;
   assert.equal((await store.read("crm/project.json")).toString("utf8"), '{"name":"new"}');
+});
+
+test("a read that starts during a slow write gets the new file", async () => {
+  const raw = countingStore(new Map([["crm/project.json", '{"name":"old"}']]));
+  const store = singleWriter(raw);
+  await store.read("crm/project.json");
+  const writing = store.write("crm/project.json", '{"name":"new"}');
+  const seen = await store.read("crm/project.json");
+  await writing;
+  assert.equal(seen.toString("utf8"), '{"name":"new"}');
 });
 
 test("people polling the overview at the same time share one build of it", async () => {
