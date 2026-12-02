@@ -1,7 +1,17 @@
-export const BOARD_TYPES = ["sticky", "shape", "text", "connector", "path", "section", "stamp", "screen"];
+import { edgeSides, mermaidLayout } from "./mermaid.js";
+
+export const BOARD_TYPES = ["sticky", "shape", "text", "connector", "path", "section", "stamp", "screen", "table", "image", "link"];
 export const BOARD_COLORS = ["yellow", "orange", "pink", "violet", "blue", "teal", "green", "gray"];
 export const INK_COLORS = ["ink", "red", "orange", "green", "blue", "violet"];
-export const SHAPES = ["rect", "ellipse", "diamond"];
+export const SHAPES = ["rect", "rounded", "ellipse", "diamond", "triangle", "parallelogram", "cylinder", "hexagon", "document", "star"];
+export const WIRE_STYLES = ["straight", "elbow", "curved"];
+export const DASHES = ["solid", "dashed"];
+export const SIDES = ["n", "s", "e", "w"];
+export const ALIGNS = ["left", "center"];
+export const MAX_TABLE_ROWS = 30;
+export const MAX_TABLE_COLUMNS = 12;
+export const TABLE_CELL = 500;
+export const IMAGE_FILE = /^[\w-]{1,64}\.(png|jpg|webp|gif)$/;
 export const STAMPS = ["plus1", "heart", "check"];
 export const STAMP_GLYPHS = { plus1: "+1", heart: "❤", check: "✓" };
 export const MAX_ITEMS = 3000;
@@ -16,7 +26,13 @@ const SIZES = {
   section: [640, 440],
   stamp: [44, 44],
   screen: [280, 210],
+  table: [480, 120],
+  image: [320, 240],
+  link: [300, 84],
 };
+const TABLE_COLUMN = 160;
+const TABLE_ROW = 40;
+const TEXT_LIMITS = { section: 120, link: 300, image: 1000 };
 const GAP = 40;
 const AUTO_COLUMNS = 5;
 
@@ -44,9 +60,55 @@ function pick(value, list, fallback = list[0]) {
 
 function endOf(end) {
   if (!end || typeof end !== "object") return { x: 0, y: 0 };
-  if (typeof end.id === "string" && ID.test(end.id)) return { id: end.id };
+  if (typeof end.id === "string" && ID.test(end.id)) return SIDES.includes(end.side) ? { id: end.id, side: end.side } : { id: end.id };
   return { x: number(end.x, 0), y: number(end.y, 0) };
 }
+
+function cellOf(value) {
+  if (typeof value === "string") return value.slice(0, TABLE_CELL);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+
+export function tableRows(value) {
+  const list = Array.isArray(value) ? value.slice(0, MAX_TABLE_ROWS) : [];
+  const rows = list.map((row) => (Array.isArray(row) ? row : [row]).slice(0, MAX_TABLE_COLUMNS).map(cellOf));
+  const columns = Math.max(1, ...rows.map((row) => row.length));
+  return (rows.length ? rows : [[""]]).map((row) => Array.from({ length: columns }, (_, index) => row[index] ?? ""));
+}
+
+function widthsOf(value) {
+  if (!Array.isArray(value) || !value.length) return undefined;
+  return value.slice(0, MAX_TABLE_COLUMNS).map((width) => number(width, TABLE_COLUMN, 30, 2000));
+}
+
+export function tableSize(rows, widths) {
+  const columns = rows[0]?.length ?? 1;
+  const w = Array.from({ length: columns }, (_, index) => widths?.[index] ?? TABLE_COLUMN).reduce((total, width) => total + width, 0);
+  return [Math.min(20000, w), Math.min(20000, rows.length * TABLE_ROW)];
+}
+
+function urlOf(value) {
+  if (typeof value !== "string" || value.length > 2000) return undefined;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function sizeOf(draft) {
+  if (draft.type === "table" && (draft.w === undefined || draft.h === undefined)) {
+    const [w, h] = tableSize(tableRows(draft.rows ?? DEFAULT_ROWS), widthsOf(draft.widths));
+    return [draft.w ?? w, draft.h ?? h];
+  }
+  return [draft.w ?? defaultSize(draft.type)[0], draft.h ?? defaultSize(draft.type)[1]];
+}
+
+const DEFAULT_ROWS = [["", "", ""], ["", "", ""], ["", "", ""]];
+const INKED = new Set(["path", "connector", "text"]);
+const BOARD_COLOR_DEFAULT = { shape: "blue", section: "gray", table: "gray" };
 
 function pointsOf(points) {
   if (!Array.isArray(points)) return [];
@@ -62,16 +124,27 @@ const FIELDS = {
   w: (value, item) => number(value, item.w ?? defaultSize(item.type)[0], 8, 20000),
   h: (value, item) => number(value, item.h ?? defaultSize(item.type)[1], 8, 20000),
   z: (value, item) => number(value, item.z ?? 0, -1e9, 1e9),
-  text: (value, item) => textOf(value, item.type === "section" ? 120 : 4000),
-  color: (value, item) => (item.type === "path" || item.type === "connector" || item.type === "text" ? pick(value, INK_COLORS) : pick(value, BOARD_COLORS, item.type === "shape" ? "blue" : item.type === "section" ? "gray" : "yellow")),
+  text: (value, item) => textOf(value, TEXT_LIMITS[item.type] ?? 4000),
+  color: (value, item) => (INKED.has(item.type) ? pick(value, INK_COLORS) : pick(value, BOARD_COLORS, BOARD_COLOR_DEFAULT[item.type] ?? "yellow")),
   shape: (value) => pick(value, SHAPES),
   size: (value) => number(value, 18, 10, 120),
+  bold: (value) => value === true,
+  align: (value, item) => pick(value, ALIGNS, item.type === "shape" ? "center" : "left"),
+  locked: (value) => value === true,
   stamp: (value) => pick(value, STAMPS),
   screen: (value) => (typeof value === "string" && ID.test(value) ? value : ""),
   version: (value) => (Number.isInteger(value) && value > 0 ? value : null),
   from: (value) => endOf(value),
   to: (value) => endOf(value),
   end: (value) => pick(value, ["arrow", "none"]),
+  start: (value) => pick(value, ["none", "arrow"]),
+  style: (value) => pick(value, WIRE_STYLES),
+  dash: (value) => pick(value, DASHES),
+  rows: (value) => tableRows(value),
+  header: (value) => value !== false,
+  widths: (value) => widthsOf(value),
+  src: (value) => (typeof value === "string" && IMAGE_FILE.test(value) ? value : undefined),
+  url: (value) => urlOf(value),
   points: (value) => pointsOf(value),
   marker: (value) => value === true,
   stroke: (value) => number(value, 3, 1, 48),
@@ -79,20 +152,28 @@ const FIELDS = {
 };
 
 const ALLOWED = {
-  sticky: ["x", "y", "w", "h", "z", "text", "color"],
-  shape: ["x", "y", "w", "h", "z", "text", "color", "shape"],
-  text: ["x", "y", "w", "h", "z", "text", "color", "size"],
-  connector: ["z", "text", "color", "from", "to", "end"],
-  path: ["x", "y", "z", "color", "points", "marker", "stroke"],
-  section: ["x", "y", "w", "h", "z", "text", "color"],
-  stamp: ["x", "y", "z", "stamp"],
-  screen: ["x", "y", "w", "h", "z", "screen", "version"],
+  sticky: ["x", "y", "w", "h", "z", "text", "color", "size", "bold", "locked"],
+  shape: ["x", "y", "w", "h", "z", "text", "color", "shape", "size", "bold", "align", "locked"],
+  text: ["x", "y", "w", "h", "z", "text", "color", "size", "bold", "align", "locked"],
+  connector: ["z", "text", "color", "from", "to", "end", "start", "style", "dash", "locked"],
+  path: ["x", "y", "z", "color", "points", "marker", "stroke", "locked"],
+  section: ["x", "y", "w", "h", "z", "text", "color", "locked"],
+  stamp: ["x", "y", "z", "stamp", "locked"],
+  screen: ["x", "y", "w", "h", "z", "screen", "version", "locked"],
+  table: ["x", "y", "w", "h", "z", "rows", "header", "widths", "color", "size", "bold", "locked"],
+  image: ["x", "y", "w", "h", "z", "src", "text", "locked"],
+  link: ["x", "y", "w", "h", "z", "url", "text", "locked"],
 };
+
+const OPTIONAL = new Set(["bold", "align", "locked", "widths"]);
+const optional = (type, key) => OPTIONAL.has(key) || (key === "size" && type !== "text");
 
 export function cleanSet(item, set) {
   const out = {};
   for (const key of ALLOWED[item.type] ?? []) {
-    if (set && Object.hasOwn(set, key)) out[key] = FIELDS[key](set[key], item);
+    if (!set || !Object.hasOwn(set, key)) continue;
+    const value = FIELDS[key](set[key], item);
+    if (value !== undefined) out[key] = value;
   }
   return out;
 }
@@ -101,10 +182,17 @@ export function cleanItem(raw, id) {
   const type = pick(raw?.type, BOARD_TYPES, null);
   if (!type) throw new Error(`unknown board item type "${raw?.type}"; use one of ${BOARD_TYPES.join(", ")}`);
   const base = { id, type };
-  const [w, h] = defaultSize(type);
-  const defaults = { x: 0, y: 0, w, h, z: 0, text: "", color: undefined, shape: "rect", size: 18, stamp: "plus1", screen: "", version: null, from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, end: "arrow", points: [], marker: false, stroke: 3 };
+  const rows = type === "table" ? tableRows(raw.rows ?? DEFAULT_ROWS) : null;
+  const [w, h] = rows ? tableSize(rows, widthsOf(raw.widths)) : defaultSize(type);
+  const defaults = { x: 0, y: 0, w, h, z: 0, text: "", color: undefined, shape: "rect", size: 18, stamp: "plus1", screen: "", version: null, from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, end: "arrow", start: "none", style: "straight", dash: "solid", points: [], marker: false, stroke: 3, rows, header: true };
   const item = { ...base };
-  for (const key of ALLOWED[type]) item[key] = FIELDS[key](raw[key] ?? defaults[key], item);
+  for (const key of ALLOWED[type]) {
+    if (optional(type, key) && raw[key] === undefined) continue;
+    const value = FIELDS[key](raw[key] ?? defaults[key], item);
+    if (value !== undefined) item[key] = value;
+  }
+  if (type === "link" && !item.url) throw new Error("a link needs a url that starts with http:// or https://");
+  if (type === "image" && !item.src) item.src = "";
   if (type === "path" && raw.marker) item.stroke = FIELDS.stroke(raw.stroke ?? 18, item);
   if (raw.by) item.by = FIELDS.by(raw.by);
   return item;
@@ -186,6 +274,10 @@ export function sectionMembers(section, items) {
   return Object.values(items).filter((item) => item.id !== section.id && item.type !== "connector" && item.type !== "section" && inside(itemBox(item, items), section));
 }
 
+export function innerSections(section, items) {
+  return Object.values(items).filter((item) => item.id !== section.id && item.type === "section" && item.x >= section.x && item.y >= section.y && item.x + item.w <= section.x + section.w && item.y + item.h <= section.y + section.h);
+}
+
 function gridInside(section, members) {
   const pad = GAP;
   const top = 56;
@@ -207,7 +299,7 @@ export function expandOps(board, ops, { by = "", makeId = freshId } = {}) {
   if (!Array.isArray(ops)) throw new Error("ops must be a list");
   if (ops.length > MAX_OPS) throw new Error(`at most ${MAX_OPS} ops per call`);
   const items = { ...board.items };
-  const place = autoPlacer(items);
+  let place = autoPlacer(items);
   const out = [];
   const refs = new Map();
   let z = topZ(items);
@@ -225,7 +317,7 @@ export function expandOps(board, ops, { by = "", makeId = freshId } = {}) {
     if (draft.from) draft.from = typeof draft.from === "string" ? { id: resolve(draft.from) } : draft.from.id ? { ...draft.from, id: resolve(draft.from.id) } : draft.from;
     if (draft.to) draft.to = typeof draft.to === "string" ? { id: resolve(draft.to) } : draft.to.id ? { ...draft.to, id: resolve(draft.to.id) } : draft.to;
     if (draft.type !== "connector" && draft.type !== "path" && (!Number.isFinite(Number(draft.x)) || !Number.isFinite(Number(draft.y)))) {
-      const [w, h] = [draft.w ?? defaultSize(draft.type)[0], draft.h ?? defaultSize(draft.type)[1]];
+      const [w, h] = sizeOf(draft);
       Object.assign(draft, place(draft.type, w, h));
     }
     if (draft.z === undefined) draft.z = draft.type === "section" ? -(++z) : ++z;
@@ -240,7 +332,10 @@ export function expandOps(board, ops, { by = "", makeId = freshId } = {}) {
     const item = items[resolve(id)];
     if (!item) return null;
     const draft = { ...set };
-    for (const key of ["from", "to"]) if (typeof draft[key] === "string") draft[key] = { id: resolve(draft[key]) };
+    for (const key of ["from", "to"]) {
+      if (typeof draft[key] === "string") draft[key] = { id: resolve(draft[key]) };
+      else if (typeof draft[key]?.id === "string") draft[key] = { ...draft[key], id: resolve(draft[key].id) };
+    }
     const clean = cleanSet(item, draft);
     if (!Object.keys(clean).length) return null;
     items[item.id] = { ...item, ...clean };
@@ -269,7 +364,26 @@ export function expandOps(board, ops, { by = "", makeId = freshId } = {}) {
       if (op.dx !== undefined || op.dy !== undefined) update(item.id, { x: (item.x ?? 0) + Number(op.dx ?? 0), y: (item.y ?? 0) + Number(op.dy ?? 0) });
       else update(item.id, { x: op.x, y: op.y });
     } else if (op.op === "delete") remove(op.id);
-    else if (op.op === "connect") add({ type: "connector", from: { id: resolve(op.from) }, to: { id: resolve(op.to) }, text: op.text ?? "", color: op.color, end: op.end }, op.ref);
+    else if (op.op === "connect") add({ type: "connector", from: { id: resolve(op.from) }, to: { id: resolve(op.to) }, text: op.text ?? "", color: op.color, end: op.end, start: op.start, style: op.style, dash: op.dash }, op.ref);
+    else if (op.op === "diagram") {
+      const plan = mermaidLayout(op.mermaid, { name: typeof op.name === "string" && op.name.trim() ? op.name.trim() : null });
+      const total = plan.nodes.length + plan.edges.length + plan.groups.length + (plan.frame ? 1 : 0);
+      if (Object.keys(items).length + total > MAX_ITEMS) throw new Error(`this diagram would pass the ${MAX_ITEMS} items a board holds`);
+      const box = contentBox(items);
+      const origin = Number.isFinite(Number(op.x)) && Number.isFinite(Number(op.y)) ? { x: Number(op.x), y: Number(op.y) } : box ? { x: Math.round(box.right + GAP * 3), y: Math.round(box.top) } : { x: 0, y: 0 };
+      const spot = (part) => ({ x: origin.x + part.x, y: origin.y + part.y, w: part.w, h: part.h });
+      const made = new Map();
+      for (const group of plan.groups) made.set(group.id, add({ type: "section", text: group.title, color: "gray", ...spot(group) }, group.id).id);
+      if (plan.frame) add({ type: "section", text: op.name.trim(), color: "gray", ...spot(plan.frame) }, op.ref);
+      for (const node of plan.nodes) made.set(node.id, add({ type: "shape", shape: node.shape, text: node.label, color: op.color ?? "blue", size: 16, ...spot(node) }, node.id).id);
+      for (const edge of plan.edges) {
+        if (!made.has(edge.from) || !made.has(edge.to)) continue;
+        const [fromSide, toSide] = edgeSides(plan.direction, edge.span, edge.self);
+        const end = (id, side) => (side ? { id: made.get(id), side } : { id: made.get(id) });
+        add({ type: "connector", from: end(edge.from, fromSide), to: end(edge.to, toSide), text: edge.label, color: "ink", style: "elbow", dash: edge.dash, start: edge.start, end: edge.end });
+      }
+      place = autoPlacer(items);
+    }
     else if (op.op === "group") {
       const members = (op.ids ?? []).map(resolve).map((id) => items[id]).filter((item) => item && item.type !== "connector" && item.type !== "section");
       if (!members.length) continue;
@@ -292,7 +406,7 @@ export function expandOps(board, ops, { by = "", makeId = freshId } = {}) {
       }
     } else if (op.op === "front") update(op.id, { z: topZ(items) + 1 });
     else if (op.op === "back") update(op.id, { z: Object.values(items).reduce((least, item) => Math.min(least, item.z ?? 0), 0) - 1 });
-    else throw new Error(`unknown op "${op.op}"; use add, update, move, delete, connect, group, front or back`);
+    else throw new Error(`unknown op "${op.op}"; use add, update, move, delete, connect, group, diagram, front or back`);
   }
   return { items, ops: out, refs: Object.fromEntries(refs) };
 }
@@ -331,8 +445,16 @@ export function sortedItems(items) {
 export function summarize(board, { limit = 26000 } = {}) {
   const items = board.items;
   const sections = Object.values(items).filter((item) => item.type === "section");
-  const sectionOf = (item) => sections.find((section) => item.type !== "section" && item.type !== "connector" && inside(itemBox(item, items), section))?.id;
+  const area = (box) => box.w * box.h;
+  const sectionOf = (item) => {
+    if (item.type === "connector") return undefined;
+    const box = itemBox(item, items);
+    return sections
+      .filter((section) => section.id !== item.id && inside(box, section) && (item.type !== "section" || area(section) > area(box)))
+      .sort((a, b) => area(a) - area(b))[0]?.id;
+  };
   const round = (value) => Math.round(value);
+  const cell = (text) => (text.length > 120 ? `${text.slice(0, 120)}…` : text);
   const line = (item) => {
     const entry = { id: item.id, type: item.type };
     if (item.type === "connector") {
@@ -347,6 +469,25 @@ export function summarize(board, { limit = 26000 } = {}) {
     if (item.type === "stamp") entry.stamp = item.stamp;
     if (item.type === "screen") entry.screen = item.screen;
     if (item.type === "path") entry.drawing = item.marker ? "highlighter" : "pen";
+    if (item.type === "connector") {
+      entry.style = item.style ?? "curved";
+      if (item.dash === "dashed") entry.dash = "dashed";
+      if (item.start === "arrow") entry.start = "arrow";
+      if (item.end === "none") entry.end = "none";
+      if (item.from.side) entry.fromSide = item.from.side;
+      if (item.to.side) entry.toSide = item.to.side;
+    }
+    if (item.type === "table") {
+      entry.rows = item.rows.map((row) => row.map(cell));
+      entry.header = item.header !== false;
+      if (item.widths) entry.widths = item.widths;
+    }
+    if (item.type === "image") entry.image = item.src || null;
+    if (item.type === "link") entry.url = item.url;
+    if (item.size !== undefined) entry.size = item.size;
+    if (item.bold) entry.bold = true;
+    if (item.align) entry.align = item.align;
+    if (item.locked) entry.locked = true;
     if (item.color && item.type !== "path") entry.color = item.color;
     const section = sectionOf(item);
     if (section) entry.in = section;
@@ -373,7 +514,7 @@ export function nearFilter(board, { section, near } = {}) {
   if (section) {
     const target = items[section];
     if (!target) throw new Error(`no section "${section}" on this board`);
-    const ids = new Set([target.id, ...sectionMembers(target, items).map((item) => item.id)]);
+    const ids = new Set([target.id, ...sectionMembers(target, items).map((item) => item.id), ...innerSections(target, items).map((item) => item.id)]);
     for (const item of Object.values(items)) if (item.type === "connector" && (ids.has(item.from.id) || ids.has(item.to.id))) ids.add(item.id);
     return { ...board, items: Object.fromEntries([...ids].map((id) => [id, items[id]])) };
   }

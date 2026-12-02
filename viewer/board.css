@@ -133,6 +133,47 @@ body.board-on #viewport { cursor: default; }
 .bd-screen-name b { font: 600 11px var(--font); color: var(--ink-2); padding: 2px 6px; border-radius: 4px; background: var(--sunk); }
 .bd-screen-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.bd-item.bold .bd-text { font-weight: 700; }
+.bd-shape.align-left { justify-items: start; text-align: left; }
+.bd-shape.align-left.shape-ellipse, .bd-shape.align-left.shape-diamond, .bd-shape.align-left.shape-star, .bd-shape.align-left.shape-triangle { justify-items: center; }
+.bd-textitem.align-center .bd-text { text-align: center; }
+
+.bd-table { border-radius: 6px; overflow: hidden; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--bd-shadow); font: 500 14px/1.3 var(--font); --tint: var(--bd-gray); --tint-ink: var(--bd-gray-ink); }
+.bd-table.c-yellow { --tint: var(--bd-yellow); --tint-ink: var(--bd-yellow-ink); }
+.bd-table.c-orange { --tint: var(--bd-orange); --tint-ink: var(--bd-orange-ink); }
+.bd-table.c-pink { --tint: var(--bd-pink); --tint-ink: var(--bd-pink-ink); }
+.bd-table.c-violet { --tint: var(--bd-violet); --tint-ink: var(--bd-violet-ink); }
+.bd-table.c-blue { --tint: var(--bd-blue); --tint-ink: var(--bd-blue-ink); }
+.bd-table.c-teal { --tint: var(--bd-teal); --tint-ink: var(--bd-teal-ink); }
+.bd-table.c-green { --tint: var(--bd-green); --tint-ink: var(--bd-green-ink); }
+.bd-table-grid { display: grid; width: calc(100% + 1px); height: calc(100% + 1px); }
+.bd-cell { min-width: 0; min-height: 0; display: flex; align-items: center; padding: 4px 10px; box-sizing: border-box; overflow: hidden; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.bd-cell .bd-text { width: 100%; max-height: 100%; overflow: hidden; }
+.bd-cell.head { background: var(--tint); color: var(--tint-ink); font-weight: 700; }
+.bd-table.editing { box-shadow: 0 0 0 calc(2px * var(--inv, 1)) var(--bd-select), var(--bd-shadow); }
+.bd-table.editing .bd-cell .bd-text[contenteditable="true"], .bd-table.editing .bd-cell .bd-text[contenteditable="plaintext-only"] { overflow: auto; user-select: text; -webkit-user-select: text; cursor: text; }
+
+.bd-image { display: grid; place-items: center; border-radius: 4px; overflow: hidden; }
+.bd-image img { width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; }
+.bd-image-missing { width: 100%; height: 100%; display: grid; place-items: center; padding: 12px; box-sizing: border-box; background: var(--sunk); color: var(--ink-2); font: 13px var(--font); text-align: center; }
+
+.bd-linkcard { border-radius: 10px; overflow: hidden; background: var(--surface); box-shadow: var(--shadow-card), var(--bd-shadow); }
+.bd-linkcard-a { display: flex; align-items: center; gap: 12px; width: 100%; height: 100%; padding: 12px 14px; box-sizing: border-box; color: var(--ink); text-decoration: none; cursor: pointer; -webkit-user-drag: none; }
+.bd-linkcard-icon { flex: none; width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.bd-linkcard-icon svg { width: 18px; height: 18px; }
+.bd-linkcard-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bd-linkcard .bd-text { font: 600 14px/1.3 var(--font); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bd-linkcard-host { font: 12px/1.2 var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-linkcard.editing { box-shadow: 0 0 0 calc(2px * var(--inv, 1)) var(--bd-select), var(--bd-shadow); }
+.bd-linkcard.editing .bd-text { display: block; }
+
+.bd-wire.dashed .bd-wire-line { stroke-dasharray: 8 6; }
+.bd-sel.bd-sel-locked { border-style: dashed; }
+.bd-ly-mark.shape-rounded { border-radius: 5px; }
+.bd-ly-mark.t-table { border-radius: 2px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ink-3), inset 0 4px 0 var(--ink-3); }
+.bd-ly-mark.t-image { border-radius: 2px; background: var(--sunk); box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.bd-ly-mark.t-link { border-radius: 50%; background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+
 .bd-path { overflow: visible; pointer-events: none; }
 .bd-path .bd-ink { fill: none; stroke: var(--bd-ink); stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; }
 .bd-path.c-red .bd-ink { stroke: var(--bd-red); }

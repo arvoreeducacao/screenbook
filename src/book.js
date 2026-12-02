@@ -4,7 +4,8 @@ import { isAnnotation, splitAnnotations } from "../viewer/annotations.js";
 import { arrange, baseOf } from "../viewer/arrange.js";
 import { homePage, isBoard, pagesOf } from "../viewer/pages.js";
 import { translate } from "../viewer/i18n.js";
-import { emptyBoard, expandOps, nearFilter, summarize } from "../viewer/board-model.js";
+import { IMAGE_FILE, emptyBoard, expandOps, nearFilter, summarize } from "../viewer/board-model.js";
+import { BOARD_IMAGES_PER_CALL_BYTES, checkedImage, fittedSize, imageBytesOf } from "./board-images.js";
 import { SHOT_SCALE, shotStampOf } from "../viewer/shot.js";
 import { ATTACHMENT_FILE, IMAGES_PER_COMMENT, IMAGE_BYTES, IMAGE_TYPES, attachmentPath, imageExtensionOf } from "../viewer/attachments.js";
 
@@ -276,12 +277,47 @@ export class Book {
     return { page: board.page, name: board.name, ...summarize(nearFilter(board, { section, near })) };
   }
 
+  async storeBoardImages(page, ops) {
+    if (!Array.isArray(ops)) return ops;
+    let total = 0;
+    const store = async (value, sized) => {
+      const image = checkedImage(imageBytesOf(value));
+      total += image.bytes.length;
+      if (total > BOARD_IMAGES_PER_CALL_BYTES) throw new Error(`one call takes at most ${BOARD_IMAGES_PER_CALL_BYTES / 1_000_000} MB of images; send the rest in another call`);
+      const path = `boards/${page}/images/${image.file}`;
+      if (!(await this.store.read(path))?.length) await this.store.write(path, image.bytes);
+      return { src: image.file, ...(sized ? fittedSize(image.bytes, sized) : {}) };
+    };
+    const out = [];
+    for (const op of ops) {
+      if (op?.op === "add" && op.item?.type === "image" && op.item.image !== undefined) {
+        const { image, ...item } = op.item;
+        out.push({ ...op, item: { ...item, ...(await store(image, { w: item.w, h: item.h })) } });
+      } else if (op?.op === "update" && op.set?.image !== undefined) {
+        const { image, ...set } = op.set;
+        out.push({ ...op, set: { ...set, ...(await store(image, null)) } });
+      } else out.push(op);
+    }
+    return out;
+  }
+
+  async boardImage(page, file) {
+    if (!IMAGE_FILE.test(String(file))) throw new Error(`no image "${file}"`);
+    const found = await this.boardPage(page).catch(() => null);
+    const data = found ? await this.store.read(`boards/${found.id}/images/${file}`) : null;
+    if (!data?.length) throw new Error(`no image "${file}"`);
+    const image = checkedImage(data);
+    if (image.extension !== file.split(".").pop()) throw new Error(`no image "${file}"`);
+    return { data, type: image.type };
+  }
+
   async applyBoard({ page, ops, by = "agent" }) {
     return this.saving(`${by} mexeu no quadro ${page}`, async () => {
       const found = await this.boardPage(page);
       const path = `boards/${found.id}.json`;
       const board = await this.readJson(path, emptyBoard());
-      const { items, ops: applied, refs } = expandOps(board, ops, { by });
+      const prepared = await this.storeBoardImages(found.id, ops);
+      const { items, ops: applied, refs } = expandOps(board, prepared, { by });
       if (!applied.length) return { page: found.id, rev: board.rev, ops: [], refs };
       const saved = { rev: board.rev + 1, items };
       await this.store.write(path, `${JSON.stringify(saved)}\n`);

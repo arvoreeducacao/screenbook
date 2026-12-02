@@ -8,6 +8,7 @@ import { capture, inspect } from "./render.js";
 import { splitAnnotations } from "../viewer/annotations.js";
 import { arrange } from "../viewer/arrange.js";
 import { presenceSender } from "./presence.js";
+import { readImageSource } from "./board-images.js";
 
 function text(value) {
   return { type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) };
@@ -79,7 +80,7 @@ export function fit(value, limit = TOOL_ANSWER_LIMIT) {
 
 export function buildTools(
   book,
-  { handle = "claude", render = capture, read = inspect, presence = (activity) => book.setPresence(handle, activity), shareLink = (token) => `/s/${token}/`, ask = false } = {},
+  { handle = "claude", render = capture, read = inspect, presence = (activity) => book.setPresence(handle, activity), shareLink = (token) => `/s/${token}/`, ask = false, loadImage = (source) => readImageSource(source, { files: !ask }) } = {},
 ) {
   function announce(activity) {
     if (!presence) return;
@@ -322,7 +323,7 @@ export function buildTools(
 
     read_board: {
       description:
-        "Read a board (a whiteboard page of this product): its sticky notes, shapes, text, connectors, sections, stamps, drawings and screen cards, each with id, type, box [x, y, w, h], text and color, and the id of the section it sits in. Connectors give from/to item ids. Without page, lists the boards. Big boards come cut to fit: pass section (a section id) or near [x, y, w, h] to read one part.",
+        "Read a board (a whiteboard page of this product): its sticky notes, shapes, text, connectors, sections, stamps, drawings, tables, images, links and screen cards, each with id, type, box [x, y, w, h], text, color and the id of the smallest section it sits in (in), plus the fields of its type: shape, size, bold, align, locked; a connector's from/to item ids, style, dash, start/end caps and pinned sides (fromSide/toSide); a table's rows and header; an image's stored file (image); a link's url. Fields at their default are left out (connector end arrow, start none, dash solid). Without page, lists the boards. Big boards come cut to fit: pass section (a section id) or near [x, y, w, h] to read one part.",
       input: {
         page: z.string().optional().describe("board page id or name; leave out to list the boards"),
         section: z.string().optional().describe("read only this section and what is inside it"),
@@ -350,18 +351,35 @@ export function buildTools(
     write_board: {
       description:
         "Change a board with a list of ops, applied in order, one at a time on the server, so people editing the same board at once never lose a change. Everyone looking at the board sees it live. Ops:\n" +
-        "- add: { op: 'add', ref?, item: { type, x?, y?, w?, h?, text?, color?, ... } }. Types: sticky (200x200 note), shape (shape: rect|ellipse|diamond, text inside), text (loose text, size in px), section (a titled frame that groups what sits inside it; text is its name), stamp (stamp: plus1|heart|check), screen (a card that opens a real screen: screen id, optional version), connector (from/to item ids or refs, text = label, end: arrow|none), path (points [[x,y],...] relative to x,y; marker: true for highlighter). Leave x and y out and items are laid in rows to the right of what is on the board. ref names the new item so later ops in the same call can use it in from, to, id or ids.\n" +
-        "- update: { op: 'update', id, set: { text?, color?, x?, y?, w?, h?, shape?, ... } }\n" +
+        "- add: { op: 'add', ref?, item: { type, x?, y?, w?, h?, ... } }. Leave x and y out and items are laid in rows to the right of what is on the board. ref names the new item so later ops in the same call can use it in from, to, id or ids. Types and fields:\n" +
+        "  sticky: text, color, size?, bold? (a 200x200 note; its text shrinks to fit)\n" +
+        "  shape: shape (rect|rounded|ellipse|diamond|triangle|parallelogram|cylinder|hexagon|document|star), text inside, color, size?, bold?, align? (center|left)\n" +
+        "  text: loose text; text, color, size (px), bold?, align? (left|center)\n" +
+        "  connector: from, to (an item id or ref, { id, side: n|s|e|w } to pin the side it leaves or enters, or { x, y }), text = label, style (straight|elbow|curved, default straight), dash (solid|dashed), start and end (none|arrow; end defaults to arrow)\n" +
+        "  table: rows [[cell, ...], ...] (up to 30 rows by 12 columns), header (default true: first row bold and tinted), widths? (px per column), color = header tint, size?, bold?. People edit a cell by double-clicking it.\n" +
+        "  image: image = a local file path, an https URL or base64 (PNG, JPEG, WebP or GIF, up to 8 MB); it is stored with the board and read_board shows the stored file; text = alt text, always say what the picture shows; w or h alone keeps its proportions\n" +
+        "  link: url (http or https), text = title; a card that opens the link in a new tab\n" +
+        "  section: text = name; a titled frame that groups what sits inside it\n" +
+        "  stamp: stamp (plus1|heart|check); screen: screen id, version? (a card that opens a real screen); path: points [[x,y],...] relative to x,y, marker: true for highlighter\n" +
+        "  Any item takes locked: true, so people cannot move, resize or delete it by mouse or keyboard (they unlock it from its menu).\n" +
+        "- update: { op: 'update', id, set: { any field above } }; set.image replaces an image's picture.\n" +
         "- move: { op: 'move', id, x, y } or { op: 'move', id, dx, dy }\n" +
-        "- connect: { op: 'connect', from, to, text? } draws an arrow between two items; it follows them when they move.\n" +
+        "- connect: { op: 'connect', from, to, text?, style?, dash?, start?, end? } draws an arrow between two items; it follows them when they move.\n" +
         "- group: { op: 'group', name, ids, color?, x?, y? } makes a section named name and lays those items in a grid inside it (use it to cluster notes by theme).\n" +
+        "- diagram: { op: 'diagram', mermaid, name?, x?, y?, color?, ref? } draws a Mermaid flowchart as shapes, elbow connectors and sections, laid out in ranks in its direction. Supported: flowchart or graph with TD, TB, LR, RL or BT; nodes A[box], A(rounded), A([rounded]), A((circle)), A{decision}, A[(database)], A[/input/], A{{hexagon}}; edges -->, ---, -.->, ==> with |label| or -- label -->; A & B --> C; subgraph title ... end becomes a section; %% comments. name wraps the diagram in a section (ref names it); color tints every node; node ids come back in refs. Other Mermaid diagrams are refused.\n" +
         "- delete: { op: 'delete', id } (connectors to it go too); front / back: { op, id } changes stacking.\n" +
-        "Colors for sticky, shape and section: yellow, orange, pink, violet, blue, teal, green, gray; for text, connector and path: ink, red, orange, green, blue, violet. For a user flow, draw one shape per step left to right about 260px apart (ellipse for start and end, diamond for a decision, rect for a screen or action) and connect them; label decision branches. To turn a flow into real screens, draw them with write_screen in one proposal, then add screen cards next to the steps.",
+        "Colors for sticky, shape, section and table: yellow, orange, pink, violet, blue, teal, green, gray; for text, connector and path: ink, red, orange, green, blue, violet. For a flowchart, prefer the diagram op. By hand, draw one shape per step about 260px apart (rounded for start and end, diamond for a decision, rect for a screen or action, cylinder for data, parallelogram for input) and connect them with style elbow; label decision branches. To turn a flow into real screens, draw them with write_screen in one proposal, then add screen cards next to the steps.",
       input: {
         page: z.string().describe("board page id or name, from read_board"),
         ops: z.array(z.record(z.any())).min(1).max(400),
       },
-      async run({ page, ops }) {
+      async run({ page, ops: raw }) {
+        const ops = [];
+        for (const op of raw) {
+          if (op?.op === "add" && op.item?.type === "image" && op.item.image !== undefined) ops.push({ ...op, item: { ...op.item, image: await loadImage(op.item.image) } });
+          else if (op?.op === "update" && op.set?.image !== undefined) ops.push({ ...op, set: { ...op.set, image: await loadImage(op.set.image) } });
+          else ops.push(op);
+        }
         const first = ops.find((op) => op?.op === "add" && Number.isFinite(op.item?.x)) ?? ops.find((op) => Number.isFinite(op?.x));
         const spot = first ? { boardX: (first.item ?? first).x, boardY: (first.item ?? first).y } : {};
         announce({ action: "drawing", page, ...spot });
@@ -375,7 +393,7 @@ export function buildTools(
               fit({
                 page: result.page,
                 rev: result.rev,
-                added: added.map((item) => ({ id: item.id, type: item.type, ...(item.text ? { text: item.text.slice(0, 60) } : {}), ...(Number.isFinite(item.x) ? { at: [Math.round(item.x), Math.round(item.y)] } : {}) })),
+                added: added.map((item) => ({ id: item.id, type: item.type, ...(item.text ? { text: item.text.slice(0, 60) } : {}), ...(item.type === "image" ? { image: item.src } : {}), ...(Number.isFinite(item.x) ? { at: [Math.round(item.x), Math.round(item.y)] } : {}) })),
                 changed: result.ops.filter((op) => op.op === "update").length,
                 deleted: result.ops.filter((op) => op.op === "delete").map((op) => op.id),
                 refs: result.refs,

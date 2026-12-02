@@ -1,19 +1,61 @@
 import { escapeHtml, MAC, openMenu } from "./menu.js";
 import { t } from "./i18n.js";
-import { BOARD_COLORS, INK_COLORS, SHAPES, STAMPS, STAMP_GLYPHS, applyOps, contentBox, defaultSize, expandOps, freshId, invertOps, itemBox, sectionMembers, sortedItems } from "./board-model.js";
+import { BOARD_COLORS, INK_COLORS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, SHAPES, STAMPS, STAMP_GLYPHS, TABLE_CELL, WIRE_STYLES, applyOps, contentBox, defaultSize, expandOps, freshId, innerSections, invertOps, itemBox, sectionMembers, sortedItems } from "./board-model.js";
 
 const DOT_GAP = 24;
 const PREVIEW_MS = 60;
 const POLL_MS = 5000;
 const NUDGE = 1;
 const PASTE_STEP = 32;
-const BOXED = new Set(["sticky", "shape", "text", "section", "screen"]);
-const LINKABLE = new Set(["sticky", "shape", "text", "screen", "section", "stamp"]);
+const BOXED = new Set(["sticky", "shape", "text", "section", "screen", "table", "image", "link"]);
+const LINKABLE = new Set(["sticky", "shape", "text", "screen", "section", "stamp", "table", "image", "link"]);
+const TEXT_EDITABLE = new Set(["sticky", "shape", "text", "section", "connector", "link"]);
+const STYLED_TEXT = new Set(["sticky", "shape", "text", "table"]);
+const ALIGNABLE = new Set(["shape", "text"]);
+const KEEPS_RATIO = new Set(["screen", "image"]);
+const CLASS_OF = { text: "textitem", link: "linkcard" };
+const slant = (w, h) => Math.min(w * 0.18, h * 0.6);
+const lid = (h) => Math.max(4, Math.min(h * 0.12, 16));
+const wave = (h) => Math.max(3, Math.min(h * 0.08, 10));
+const notch = (w, h) => Math.min(w * 0.22, h * 0.5);
+function starPoints(w, h) {
+  const raw = Array.from({ length: 10 }, (_, index) => {
+    const angle = ((-90 + index * 36) * Math.PI) / 180;
+    const radius = index % 2 ? 0.5 : 1;
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+  });
+  const spanX = Math.cos((18 * Math.PI) / 180);
+  const low = Math.cos((36 * Math.PI) / 180);
+  return raw.map(([x, y]) => `${(1 + ((x + spanX) / (2 * spanX)) * (w - 2)).toFixed(1)} ${(1 + ((y + 1) / (1 + low)) * (h - 2)).toFixed(1)}`).join(" L");
+}
 const SHAPE_PATHS = {
   rect: (w, h) => `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="6"/>`,
+  rounded: (w, h) => `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="${Math.max(2, Math.min(h / 2 - 1, w / 2 - 1, 22))}"/>`,
   ellipse: (w, h) => `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2 - 1}" ry="${h / 2 - 1}"/>`,
   diamond: (w, h) => `<path d="M${w / 2} 1 L${w - 1} ${h / 2} L${w / 2} ${h - 1} L1 ${h / 2} Z" stroke-linejoin="round"/>`,
+  triangle: (w, h) => `<path d="M${w / 2} 1 L${w - 1} ${h - 1} L1 ${h - 1} Z" stroke-linejoin="round"/>`,
+  parallelogram: (w, h) => `<path d="M${slant(w, h) + 1} 1 L${w - 1} 1 L${w - slant(w, h) - 1} ${h - 1} L1 ${h - 1} Z" stroke-linejoin="round"/>`,
+  cylinder: (w, h) => {
+    const r = lid(h);
+    return `<path d="M1 ${r + 1} L1 ${h - r - 1} A${w / 2 - 1} ${r} 0 0 0 ${w - 1} ${h - r - 1} L${w - 1} ${r + 1} A${w / 2 - 1} ${r} 0 0 0 1 ${r + 1} Z"/><ellipse cx="${w / 2}" cy="${r + 1}" rx="${w / 2 - 1}" ry="${r}"/>`;
+  },
+  hexagon: (w, h) => `<path d="M${notch(w, h)} 1 L${w - notch(w, h)} 1 L${w - 1} ${h / 2} L${w - notch(w, h)} ${h - 1} L${notch(w, h)} ${h - 1} L1 ${h / 2} Z" stroke-linejoin="round"/>`,
+  document: (w, h) => {
+    const a = wave(h);
+    const base = h - 1 - a;
+    return `<path d="M1 1 L${w - 1} 1 L${w - 1} ${base} Q${w * 0.75} ${base - 2 * a} ${w / 2} ${base} Q${w * 0.25} ${base + 2 * a} 1 ${base} Z" stroke-linejoin="round"/>`;
+  },
+  star: (w, h) => `<path d="M${starPoints(w, h)} Z" stroke-linejoin="round"/>`,
 };
+const SHAPE_TEXT_INSET = {
+  triangle: (w, h) => [h * 0.42, w * 0.22, 0, w * 0.22],
+  parallelogram: (w, h) => [0, slant(w, h) * 0.8, 0, slant(w, h) * 0.8],
+  cylinder: (w, h) => [lid(h) * 2, 0, 0, 0],
+  hexagon: (w, h) => [0, notch(w, h) * 0.6, 0, notch(w, h) * 0.6],
+  document: (w, h) => [0, 0, wave(h) * 2, 0],
+  star: (w, h) => [h * 0.3, w * 0.28, h * 0.2, w * 0.28],
+};
+const ICON_BOX = { rect: [22, 16], rounded: [22, 16], parallelogram: [22, 15], hexagon: [22, 17], document: [19, 19], cylinder: [17, 21], triangle: [21, 19] };
 
 const ICON = {
   move: '<path d="M5 3.5 19 10l-6.2 1.8L10 18z" stroke-linejoin="round"/>',
@@ -32,10 +74,22 @@ const ICON = {
   open: '<path d="M14 4h6v6M20 4l-8 8M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" stroke-linecap="round" stroke-linejoin="round"/>',
   arrow: '<path d="M4 12h15M14 7l5 5-5 5" stroke-linecap="round" stroke-linejoin="round"/>',
   line: '<path d="M4 12h16" stroke-linecap="round"/>',
+  arrows: '<path d="M5 12h14M9 7l-5 5 5 5M15 7l5 5-5 5" stroke-linecap="round" stroke-linejoin="round"/>',
+  straight: '<path d="M5 19 19 5" stroke-linecap="round"/>',
+  elbow: '<path d="M5 19v-7h14V5" stroke-linecap="round" stroke-linejoin="round"/>',
+  curved: '<path d="M5 19C5 9 19 15 19 5" stroke-linecap="round"/>',
+  solid: '<path d="M4 12h16" stroke-linecap="round"/>',
+  dashed: '<path d="M4 12h3.5M10.25 12h3.5M16.5 12H20" stroke-linecap="round"/>',
+  bold: '<path d="M7.5 5h5.5a3.5 3.5 0 0 1 0 7H7.5zM7.5 12h6.5a3.5 3.5 0 0 1 0 7H7.5z" stroke-width="2.2" stroke-linejoin="round"/>',
+  left: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10" stroke-linecap="round"/>',
+  center: '<path d="M4 6h16M7 10h10M4 14h16M7 18h10" stroke-linecap="round"/>',
 };
 
 const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${ICON[name]}</svg>`;
-const shapeIcon = (kind) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${SHAPE_PATHS[kind](22, kind === "rect" ? 16 : 22).replace(/<(rect|ellipse|path) /, `<$1 transform="translate(1 ${kind === "rect" ? 4 : 1})" `)}</svg>`;
+const shapeIcon = (kind) => {
+  const [w, h] = ICON_BOX[kind] ?? [22, 22];
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><g transform="translate(${(24 - w) / 2} ${(24 - h) / 2})">${SHAPE_PATHS[kind](w, h)}</g></svg>`;
+};
 
 const TOOLS = [
   { id: "move", label: "Select", key: "V" },
@@ -53,7 +107,116 @@ const TOOLS = [
 ];
 
 const STAMP_NAMES = { plus1: "Plus one", heart: "Heart", check: "Check" };
-const SHAPE_NAMES = { rect: "Rectangle", ellipse: "Circle", diamond: "Diamond" };
+const SHAPE_NAMES = { rect: "Rectangle", rounded: "Rounded rectangle", ellipse: "Circle", diamond: "Diamond", triangle: "Triangle", parallelogram: "Parallelogram", cylinder: "Cylinder", hexagon: "Hexagon", document: "Document", star: "Star" };
+const STYLE_NAMES = { straight: "Straight line", elbow: "Elbow line", curved: "Curved line" };
+const CAPS = [
+  ["none", "none", "No arrow", "line"],
+  ["none", "arrow", "Arrow", "arrow"],
+  ["arrow", "arrow", "Arrows at both ends", "arrows"],
+];
+
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+function sideAnchor(box, side) {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  if (side === "n") return { x: cx, y: box.y, nx: 0, ny: -1 };
+  if (side === "s") return { x: cx, y: box.y + box.h, nx: 0, ny: 1 };
+  if (side === "w") return { x: box.x, y: cy, nx: -1, ny: 0 };
+  return { x: box.x + box.w, y: cy, nx: 1, ny: 0 };
+}
+
+function facing(point, other) {
+  if (point.nx || point.ny) return point;
+  const dx = other.x - point.x;
+  const dy = other.y - point.y;
+  return Math.abs(dx) >= Math.abs(dy) ? { ...point, nx: Math.sign(dx) || 1, ny: 0 } : { ...point, nx: 0, ny: Math.sign(dy) || 1 };
+}
+
+function elbowRoute(start, finish) {
+  const a = facing(start, finish);
+  const b = facing(finish, start);
+  const pad = 24;
+  const a1 = { x: a.x + a.nx * pad, y: a.y + a.ny * pad };
+  const b1 = { x: b.x + b.nx * pad, y: b.y + b.ny * pad };
+  const ahead = (from, point) => (point.x - from.x) * from.nx + (point.y - from.y) * from.ny > 0;
+  let middle;
+  if (a.nx && b.nx) {
+    if (ahead(a, b) && ahead(b, a)) middle = [{ x: (a.x + b.x) / 2, y: a.y }, { x: (a.x + b.x) / 2, y: b.y }];
+    else if (a.nx === b.nx) {
+      const x = a.nx > 0 ? Math.max(a1.x, b1.x) : Math.min(a1.x, b1.x);
+      middle = [{ x, y: a.y }, { x, y: b.y }];
+    } else middle = [a1, { x: a1.x, y: (a.y + b.y) / 2 }, { x: b1.x, y: (a.y + b.y) / 2 }, b1];
+  } else if (a.ny && b.ny) {
+    if (ahead(a, b) && ahead(b, a)) middle = [{ x: a.x, y: (a.y + b.y) / 2 }, { x: b.x, y: (a.y + b.y) / 2 }];
+    else if (a.ny === b.ny) {
+      const y = a.ny > 0 ? Math.max(a1.y, b1.y) : Math.min(a1.y, b1.y);
+      middle = [{ x: a.x, y }, { x: b.x, y }];
+    } else middle = [a1, { x: (a.x + b.x) / 2, y: a1.y }, { x: (a.x + b.x) / 2, y: b1.y }, b1];
+  } else if (a.nx) {
+    const corner = { x: b.x, y: a.y };
+    middle = ahead(a, corner) && ahead(b, corner) ? [corner] : [a1, { x: a1.x, y: b1.y }, b1];
+  } else {
+    const corner = { x: a.x, y: b.y };
+    middle = ahead(a, corner) && ahead(b, corner) ? [corner] : [a1, { x: b1.x, y: a1.y }, b1];
+  }
+  const points = [];
+  for (const point of [a, ...middle, b]) {
+    const last = points.at(-1);
+    if (last && Math.abs(last.x - point.x) < 0.5 && Math.abs(last.y - point.y) < 0.5) continue;
+    points.push({ x: point.x, y: point.y });
+  }
+  return points.filter((point, index) => {
+    if (index === 0 || index === points.length - 1) return true;
+    const before = points[index - 1];
+    const after = points[index + 1];
+    return !((Math.abs(before.x - point.x) < 0.5 && Math.abs(after.x - point.x) < 0.5) || (Math.abs(before.y - point.y) < 0.5 && Math.abs(after.y - point.y) < 0.5));
+  });
+}
+
+function unit(from, to) {
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  return { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+}
+
+function polylinePath(points, radius = 10) {
+  let d = `M${points[0].x} ${points[0].y}`;
+  for (let index = 1; index < points.length - 1; index++) {
+    const point = points[index];
+    const before = points[index - 1];
+    const after = points[index + 1];
+    const r = Math.min(radius, Math.hypot(point.x - before.x, point.y - before.y) / 2, Math.hypot(after.x - point.x, after.y - point.y) / 2);
+    const into = unit(before, point);
+    const out = unit(point, after);
+    d += ` L${point.x - into.x * r} ${point.y - into.y * r} Q${point.x} ${point.y} ${point.x + out.x * r} ${point.y + out.y * r}`;
+  }
+  const last = points.at(-1);
+  return `${d} L${last.x} ${last.y}`;
+}
+
+function alongPolyline(points, share) {
+  const lengths = points.slice(1).map((point, index) => Math.hypot(point.x - points[index].x, point.y - points[index].y));
+  let left = lengths.reduce((total, length) => total + length, 0) * share;
+  for (let index = 0; index < lengths.length; index++) {
+    if (left <= lengths[index] || index === lengths.length - 1) {
+      const ratio = lengths[index] ? Math.min(1, left / lengths[index]) : 0;
+      return { x: points[index].x + (points[index + 1].x - points[index].x) * ratio, y: points[index].y + (points[index + 1].y - points[index].y) * ratio };
+    }
+    left -= lengths[index];
+  }
+  return points[0];
+}
+
+function arrowHead(tip, direction, size = 11) {
+  const back = { x: tip.x - direction.x * size, y: tip.y - direction.y * size };
+  return `M${back.x + direction.y * size * 0.55} ${back.y - direction.x * size * 0.55} L${tip.x} ${tip.y} L${back.x - direction.y * size * 0.55} ${back.y + direction.x * size * 0.55}`;
+}
 
 function simplify(points, tolerance) {
   if (points.length < 3) return points;
@@ -103,7 +266,7 @@ function fold(text) {
     .toLowerCase();
 }
 
-const TYPE_NAMES = { sticky: "Sticky note", shape: "Shape", text: "Text", connector: "Connector", section: "Section", stamp: "Stamp", screen: "Screen" };
+const TYPE_NAMES = { sticky: "Sticky note", shape: "Shape", text: "Text", connector: "Connector", section: "Section", stamp: "Stamp", screen: "Screen", table: "Table", image: "Image", link: "Link" };
 
 export function createBoard({ state, viewport, world, base, api, post, ensureName, myName, toast, liveId, openScreen, zoomTo, applyTransform, readOnly, menu, closeMenu, onSelect, onChange }) {
   const layer = document.createElement("div");
@@ -267,7 +430,8 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     if (made) select([made[0].item.id]);
   }
 
-  function anchorOn(box, toward) {
+  function anchorOn(box, toward, pinned) {
+    if (pinned) return sideAnchor(box, pinned);
     const cx = box.x + box.w / 2;
     const cy = box.y + box.h / 2;
     const dx = toward.x - cx;
@@ -287,38 +451,51 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     const centerOf = (box, end) => (box ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : { x: end.x, y: end.y });
     const fromCenter = centerOf(fromBox, connector.from);
     const toCenter = centerOf(toBox, connector.to);
-    const a = fromBox ? anchorOn(fromBox, toCenter) : { ...fromCenter, nx: 0, ny: 0 };
-    const b = toBox ? anchorOn(toBox, fromCenter) : { ...toCenter, nx: 0, ny: 0 };
-    const reach = Math.max(36, Math.hypot(b.x - a.x, b.y - a.y) / 3);
-    const c1 = { x: a.x + a.nx * reach, y: a.y + a.ny * reach };
-    const c2 = { x: b.x + b.nx * reach, y: b.y + b.ny * reach };
-    const curve = (t1) => {
-      const u = 1 - t1;
-      return { x: u * u * u * a.x + 3 * u * u * t1 * c1.x + 3 * u * t1 * t1 * c2.x + t1 * t1 * t1 * b.x, y: u * u * u * a.y + 3 * u * u * t1 * c1.y + 3 * u * t1 * t1 * c2.y + t1 * t1 * t1 * b.y };
-    };
-    const tail = b.nx || b.ny ? { x: -b.nx, y: -b.ny } : (() => {
-      const near = curve(0.96);
-      const length = Math.hypot(b.x - near.x, b.y - near.y) || 1;
-      return { x: (b.x - near.x) / length, y: (b.y - near.y) / length };
-    })();
-    const size = 11;
-    const tip = { x: b.x, y: b.y };
-    const back = { x: tip.x - tail.x * size, y: tip.y - tail.y * size };
-    const head = `M${back.x + tail.y * size * 0.55} ${back.y - tail.x * size * 0.55} L${tip.x} ${tip.y} L${back.x - tail.y * size * 0.55} ${back.y + tail.x * size * 0.55}`;
-    const endAt = connector.end === "arrow" ? { x: tip.x - tail.x * 2, y: tip.y - tail.y * 2 } : b;
-    const d = `M${a.x} ${a.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${endAt.x} ${endAt.y}`;
-    return { a, b, d, head, middle: curve(0.5) };
+    const a = fromBox ? anchorOn(fromBox, toCenter, connector.from.side) : { ...fromCenter, nx: 0, ny: 0 };
+    const b = toBox ? anchorOn(toBox, fromCenter, connector.to.side) : { ...toCenter, nx: 0, ny: 0 };
+    const style = connector.style ?? "curved";
+    const endArrow = connector.end === "arrow";
+    const startArrow = connector.start === "arrow";
+    if (style === "curved") {
+      const reach = Math.max(36, Math.hypot(b.x - a.x, b.y - a.y) / 3);
+      const c1 = { x: a.x + a.nx * reach, y: a.y + a.ny * reach };
+      const c2 = { x: b.x + b.nx * reach, y: b.y + b.ny * reach };
+      const curve = (t1) => {
+        const u = 1 - t1;
+        return { x: u * u * u * a.x + 3 * u * u * t1 * c1.x + 3 * u * t1 * t1 * c2.x + t1 * t1 * t1 * b.x, y: u * u * u * a.y + 3 * u * u * t1 * c1.y + 3 * u * t1 * t1 * c2.y + t1 * t1 * t1 * b.y };
+      };
+      const tail = b.nx || b.ny ? { x: -b.nx, y: -b.ny } : unit(curve(0.96), b);
+      const lead = a.nx || a.ny ? { x: -a.nx, y: -a.ny } : unit(curve(0.04), a);
+      const endAt = endArrow ? { x: b.x - tail.x * 2, y: b.y - tail.y * 2 } : b;
+      const startAt = startArrow ? { x: a.x - lead.x * 2, y: a.y - lead.y * 2 } : a;
+      const d = `M${startAt.x} ${startAt.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${endAt.x} ${endAt.y}`;
+      return { a, b, d, head: arrowHead(b, tail), tail: arrowHead(a, lead), middle: curve(0.5) };
+    }
+    const route = style === "elbow" ? elbowRoute(a, b) : [a, b];
+    const points = route.length >= 2 ? route : [a, b];
+    const tail = unit(points.at(-2), points.at(-1));
+    const lead = unit(points[1], points[0]);
+    const drawn = points.map((point) => ({ x: point.x, y: point.y }));
+    if (endArrow) drawn[drawn.length - 1] = { x: b.x - tail.x * 2, y: b.y - tail.y * 2 };
+    if (startArrow) drawn[0] = { x: a.x - lead.x * 2, y: a.y - lead.y * 2 };
+    const d = style === "elbow" ? polylinePath(drawn) : `M${drawn[0].x} ${drawn[0].y} L${drawn[1].x} ${drawn[1].y}`;
+    return { a, b, d, head: arrowHead(b, tail), tail: arrowHead(a, lead), middle: alongPolyline(points, 0.5) };
   }
 
   function fitText(node, max, min) {
     const text = node.querySelector(".bd-text");
     if (!text) return;
+    const style = getComputedStyle(node);
+    const room = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const overflows = () => text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1 || text.offsetWidth > room + 1;
     let size = max;
+    text.style.overflowWrap = "normal";
     text.style.fontSize = `${size}px`;
-    while (size > min && (text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1)) {
+    while (size > min && overflows()) {
       size -= size > 24 ? 4 : 2;
       text.style.fontSize = `${size}px`;
     }
+    if (overflows()) text.style.overflowWrap = "";
   }
 
   function authorLine(item) {
@@ -340,15 +517,28 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     return node;
   }
 
+  function tableHtml(item) {
+    const columns = item.rows[0]?.length ?? 1;
+    const template = Array.from({ length: columns }, (_, index) => `minmax(0, ${item.widths?.[index] ?? 160}fr)`).join(" ");
+    const cells = item.rows
+      .map((row, rowIndex) => row.map((cell, column) => `<div class="bd-cell${rowIndex === 0 && item.header !== false ? " head" : ""}" data-row="${rowIndex}" data-col="${column}"><div class="bd-text">${escapeHtml(cell)}</div></div>`).join(""))
+      .join("");
+    return `<div class="bd-table-grid" style="grid-template-columns:${template};grid-template-rows:repeat(${item.rows.length}, minmax(0, 1fr))${item.size ? `;font-size:${item.size}px` : ""}">${cells}</div>`;
+  }
+
+  function imageUrl(file) {
+    return `${base}/api/boards/${encodeURIComponent(page)}/images/${encodeURIComponent(file)}`;
+  }
+
   function paint(node, item, all) {
     const type = item.type;
-    const key = JSON.stringify([type, item.text, item.color, item.shape, item.w, item.h, item.stamp, item.screen, item.version, item.size, item.by, item.points?.length, item.marker, item.stroke, state.data ? 1 : 0]);
+    const key = JSON.stringify([type, item.text, item.color, item.shape, item.w, item.h, item.stamp, item.screen, item.version, item.size, item.by, item.points?.length, item.marker, item.stroke, item.bold, item.align, item.rows, item.header, item.widths, item.src, item.url, state.data ? 1 : 0]);
     const changed = node.dataset.key !== key;
     node.dataset.key = key;
     node.dataset.bid = item.id;
     if (type === "path") {
       const box = itemBox(item, all);
-      node.setAttribute("class", `bd-item bd-path${item.marker ? " marker" : ""} c-${item.color}`);
+      node.setAttribute("class", `bd-item bd-path${item.marker ? " marker" : ""} c-${item.color}${item.locked ? " locked" : ""}`);
       node.setAttribute("width", Math.max(1, box.w));
       node.setAttribute("height", Math.max(1, box.h));
       node.setAttribute("viewBox", `${box.x - item.x} ${box.y - item.y} ${Math.max(1, box.w)} ${Math.max(1, box.h)}`);
@@ -361,18 +551,22 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       }
       return;
     }
-    node.className = `bd-item bd-${type === "text" ? "textitem" : type}${item.color ? ` c-${item.color}` : ""}${type === "shape" ? ` shape-${item.shape}` : ""}${type === "stamp" ? ` s-${item.stamp}` : ""}`;
+    node.className = `bd-item bd-${CLASS_OF[type] ?? type}${item.color ? ` c-${item.color}` : ""}${type === "shape" ? ` shape-${item.shape}` : ""}${type === "stamp" ? ` s-${item.stamp}` : ""}${item.bold ? " bold" : ""}${item.align ? ` align-${item.align}` : ""}${item.locked ? " locked" : ""}`;
     node.style.left = `${item.x}px`;
     node.style.top = `${item.y}px`;
     if (type !== "stamp") node.style.width = `${item.w}px`;
     if (type !== "text" && type !== "stamp") node.style.height = `${item.h}px`;
+    if (type === "shape") {
+      const inset = SHAPE_TEXT_INSET[item.shape]?.(item.w, item.h);
+      node.style.padding = inset ? inset.map((value, index) => `${Math.round(value + (index % 2 ? 18 : 14))}px`).join(" ") : "";
+    }
     if (!changed || editing === item.id) return;
     if (type === "sticky") {
       node.innerHTML = `<div class="bd-text">${textHtml(item, t("Add text"))}</div>${authorLine(item)}`;
-      requestAnimationFrame(() => fitText(node, 22, 10));
+      requestAnimationFrame(() => fitText(node, item.size ?? 22, Math.min(10, item.size ?? 22)));
     } else if (type === "shape") {
-      node.innerHTML = `<svg class="bd-shape-art" viewBox="0 0 ${item.w} ${item.h}" preserveAspectRatio="none">${SHAPE_PATHS[item.shape](item.w, item.h)}</svg><div class="bd-text">${item.text ? escapeHtml(item.text) : ""}</div>`;
-      requestAnimationFrame(() => fitText(node, 18, 9));
+      node.innerHTML = `<svg class="bd-shape-art" viewBox="0 0 ${item.w} ${item.h}" preserveAspectRatio="none">${(SHAPE_PATHS[item.shape] ?? SHAPE_PATHS.rect)(item.w, item.h)}</svg><div class="bd-text">${item.text ? escapeHtml(item.text) : ""}</div>`;
+      requestAnimationFrame(() => fitText(node, item.size ?? 18, Math.min(9, item.size ?? 18)));
     } else if (type === "text") {
       node.innerHTML = `<div class="bd-text" style="font-size:${item.size}px">${textHtml(item, t("Add text"))}</div>`;
     } else if (type === "section") {
@@ -385,6 +579,26 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       node.innerHTML = found
         ? `<div class="bd-screen-shot"><img src="${base}/api/screens/${encodeURIComponent(item.screen)}/v${found.version}.thumb.webp" alt="" draggable="false" loading="lazy" onerror="this.remove()"></div><div class="bd-screen-name"><b>${found.screen.number}</b><span>${escapeHtml(found.screen.name)}</span></div>`
         : `<div class="bd-screen-shot"></div><div class="bd-screen-name"><span>${escapeHtml(t("Screen not found"))}</span></div>`;
+    } else if (type === "table") {
+      node.innerHTML = tableHtml(item);
+    } else if (type === "image") {
+      node.innerHTML = item.src
+        ? `<img src="${escapeHtml(imageUrl(item.src))}" alt="${escapeHtml(item.text ?? "")}" draggable="false" loading="lazy">`
+        : `<span class="bd-image-missing">${escapeHtml(t("Image not found"))}</span>`;
+      const picture = node.querySelector("img");
+      picture?.addEventListener(
+        "error",
+        () => {
+          const missing = document.createElement("span");
+          missing.className = "bd-image-missing";
+          missing.textContent = t("Image not found");
+          picture.replaceWith(missing);
+        },
+        { once: true },
+      );
+    } else if (type === "link") {
+      const host = hostOf(item.url);
+      node.innerHTML = `<a class="bd-linkcard-a" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" draggable="false"><span class="bd-linkcard-icon">${icon("open")}</span><span class="bd-linkcard-body"><span class="bd-text">${escapeHtml(item.text || host)}</span><span class="bd-linkcard-host">${escapeHtml(host)}</span></span></a>`;
     }
   }
 
@@ -423,7 +637,7 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       if (item.type !== "connector") continue;
       const geometry = wireGeometry(item, all);
       const on = selection.has(item.id) ? " on" : "";
-      svg.push(`<g class="bd-wire c-${item.color}${on}" data-bid="${escapeHtml(item.id)}"><path class="bd-wire-hit" d="${geometry.d}"/><path class="bd-wire-line" d="${geometry.d}"/>${item.end === "arrow" ? `<path class="bd-wire-head" d="${geometry.head}"/>` : ""}</g>`);
+      svg.push(`<g class="bd-wire c-${item.color}${on}${item.dash === "dashed" ? " dashed" : ""}" data-bid="${escapeHtml(item.id)}"><path class="bd-wire-hit" d="${geometry.d}"/><path class="bd-wire-line" d="${geometry.d}"/>${item.end === "arrow" ? `<path class="bd-wire-head" d="${geometry.head}"/>` : ""}${item.start === "arrow" ? `<path class="bd-wire-head" d="${geometry.tail}"/>` : ""}</g>`);
       if (item.text || editing === item.id) {
         alive.add(item.id);
         let label = labels.get(item.id);
@@ -465,18 +679,19 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     for (const id of selection) {
       const item = all[id];
       if (item.type === "connector") {
+        if (item.locked) continue;
         const geometry = wireGeometry(item, all);
         parts.push(`<i class="bd-end" data-end="from" data-for="${escapeHtml(id)}" style="left:${geometry.a.x}px;top:${geometry.a.y}px"></i><i class="bd-end" data-end="to" data-for="${escapeHtml(id)}" style="left:${geometry.b.x}px;top:${geometry.b.y}px"></i>`);
         continue;
       }
       const box = itemBox(item, all);
-      parts.push(`<div class="bd-sel${selection.size > 1 ? " many" : ""}" style="left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px"></div>`);
+      parts.push(`<div class="bd-sel${selection.size > 1 ? " many" : ""}${item.locked ? " bd-sel-locked" : ""}" style="left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px"></div>`);
     }
     if (selection.size > 1) {
       const box = selectionBox();
       if (box) parts.push(`<div class="bd-sel group" style="left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px"></div>`);
     }
-    if (only && BOXED.has(only.type) && canEdit() && !editing) {
+    if (only && BOXED.has(only.type) && !only.locked && canEdit() && !editing) {
       const box = itemBox(only, all);
       for (const corner of ["nw", "ne", "sw", "se"]) {
         const x = corner.includes("w") ? box.x : box.x + box.w;
@@ -503,7 +718,7 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       parts.push(`<div class="bd-ghost ${gesture.kind}${gesture.kind === "shape" ? ` shape-${choice.shape}` : ""}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"></div>`);
     }
     if (gesture?.type === "wire" && gesture.moved) {
-      const draft = { type: "connector", from: gesture.from, to: gesture.target ? { id: gesture.target } : gesture.point, end: "arrow" };
+      const draft = { type: "connector", from: gesture.from, to: gesture.target ? { id: gesture.target } : gesture.point, end: "arrow", style: "straight" };
       const geometry = wireGeometry(draft, all);
       parts.push(`<svg class="bd-draft"><path d="${geometry.d}"/><path d="${geometry.head}"/></svg>`);
       if (gesture.target && all[gesture.target]) {
@@ -530,6 +745,11 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       const found = screenVersion(item.screen, item.version);
       return found ? `${found.screen.number} · ${found.screen.name}` : t("Screen not found");
     }
+    if (item.type === "table") {
+      const cell = item.rows.flat().find((text) => text.trim())?.trim();
+      return cell ? `${t("Table")} · ${cell.length > 50 ? `${cell.slice(0, 50)}…` : cell}` : t("Table");
+    }
+    if (item.type === "link" && !first) return hostOf(item.url) || t("Link");
     if (first) return first.length > 60 ? `${first.slice(0, 60)}…` : first;
     return item.type === "section" ? t("Untitled section") : t(TYPE_NAMES[item.type]);
   }
@@ -539,11 +759,13 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     const byPlace = (a, b) => a.y - b.y || a.x - b.x;
     const sections = Object.values(all).filter((item) => item.type === "section").sort(byPlace);
     const placed = new Set();
-    const groups = sections.map((section) => {
+    const claimed = new Map();
+    for (const section of [...sections].sort((a, b) => a.w * a.h - b.w * b.h)) {
       const members = sectionMembers(section, all).filter((item) => !placed.has(item.id)).sort(byPlace);
       members.forEach((item) => placed.add(item.id));
-      return { section, members };
-    });
+      claimed.set(section.id, members);
+    }
+    const groups = sections.map((section) => ({ section, members: claimed.get(section.id) }));
     const loose = Object.values(all)
       .filter((item) => item.type !== "section" && !placed.has(item.id))
       .sort((a, b) => (a.type === "connector") - (b.type === "connector") || byPlace(a, b));
@@ -600,26 +822,51 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     }
     const types = new Set(chosen.map((item) => item.type));
     const pieces = [];
-    const colorful = chosen.filter((item) => ["sticky", "shape", "section"].includes(item.type));
+    const button = (attributes, label, content, on = false, wide = false) => `<button type="button" class="bd-kind${wide ? " wide" : ""}${on ? " on" : ""}" ${attributes} title="${escapeHtml(t(label))}" aria-label="${escapeHtml(t(label))}">${content}</button>`;
+    const colorful = chosen.filter((item) => ["sticky", "shape", "section", "table"].includes(item.type));
     const inked = chosen.filter((item) => ["text", "connector", "path"].includes(item.type) && !(item.type === "path" && item.marker));
     if (colorful.length && colorful.length === chosen.length) pieces.push(BOARD_COLORS.map((color) => `<button type="button" class="bd-swatch c-${color}${colorful.every((item) => item.color === color) ? " on" : ""}" data-set-color="${color}" title="${escapeHtml(t(color))}" aria-label="${escapeHtml(t(color))}"></button>`).join(""));
     if (inked.length && inked.length === chosen.length) pieces.push(INK_COLORS.map((color) => `<button type="button" class="bd-swatch ink c-${color}${inked.every((item) => item.color === color) ? " on" : ""}" data-set-color="${color}" title="${escapeHtml(t(color))}" aria-label="${escapeHtml(t(color))}"></button>`).join(""));
-    if (types.size === 1 && types.has("shape")) pieces.push(SHAPES.map((kind) => `<button type="button" class="bd-kind${chosen.every((item) => item.shape === kind) ? " on" : ""}" data-set-shape="${kind}" title="${escapeHtml(t(SHAPE_NAMES[kind]))}" aria-label="${escapeHtml(t(SHAPE_NAMES[kind]))}">${shapeIcon(kind)}</button>`).join(""));
+    if (types.size === 1 && types.has("shape")) pieces.push(SHAPES.map((kind) => button(`data-set-shape="${kind}"`, SHAPE_NAMES[kind], shapeIcon(kind), chosen.every((item) => item.shape === kind))).join(""));
     if (types.size === 1 && types.has("text")) pieces.push([["Small", 14], ["Medium", 18], ["Large", 32]].map(([label, size]) => `<button type="button" class="bd-size${chosen.every((item) => item.size === size) ? " on" : ""}" data-set-size="${size}" title="${escapeHtml(t(label))}">${label[0]}</button>`).join(""));
-    if (types.size === 1 && types.has("connector")) pieces.push(`<button type="button" class="bd-kind${chosen.every((item) => item.end === "arrow") ? " on" : ""}" data-set-end="arrow" title="${escapeHtml(t("Arrow"))}" aria-label="${escapeHtml(t("Arrow"))}">${icon("arrow")}</button><button type="button" class="bd-kind${chosen.every((item) => item.end === "none") ? " on" : ""}" data-set-end="none" title="${escapeHtml(t("No arrow"))}" aria-label="${escapeHtml(t("No arrow"))}">${icon("line")}</button>`);
+    if ([...types].every((type) => STYLED_TEXT.has(type))) {
+      const bold = chosen.every((item) => item.bold);
+      const align = [...types].every((type) => ALIGNABLE.has(type))
+        ? ["left", "center"].map((side) => button(`data-set-align="${side}"`, side === "left" ? "Align left" : "Center", icon(side), chosen.every((item) => (item.align ?? (item.type === "shape" ? "center" : "left")) === side))).join("")
+        : "";
+      pieces.push(`${button(`data-set-bold="${bold ? "off" : "on"}"`, "Bold", icon("bold"), bold)}${align}`);
+    }
+    if (types.size === 1 && types.has("connector")) {
+      pieces.push(WIRE_STYLES.map((style) => button(`data-set-style="${style}"`, STYLE_NAMES[style], icon(style), chosen.every((item) => (item.style ?? "curved") === style))).join(""));
+      pieces.push(["solid", "dashed"].map((dash) => button(`data-set-dash="${dash}"`, dash === "solid" ? "Solid" : "Dashed", icon(dash), chosen.every((item) => (item.dash ?? "solid") === dash))).join(""));
+      pieces.push(CAPS.map(([start, end, label, art]) => button(`data-set-caps="${start} ${end}"`, label, icon(art), chosen.every((item) => (item.start ?? "none") === start && item.end === end))).join(""));
+    }
     if (chosen.length === 1 && chosen[0].type === "screen" && screenVersion(chosen[0].screen, chosen[0].version)) pieces.push(`<button type="button" class="bd-kind wide" data-open-screen title="${escapeHtml(t("Open screen"))}">${icon("open")}<span>${escapeHtml(t("Open screen"))}</span></button>`);
-    pieces.push(`<button type="button" class="bd-kind" data-duplicate title="${escapeHtml(t("Duplicate"))} (${MAC ? "⌘" : "Ctrl+"}D)" aria-label="${escapeHtml(t("Duplicate"))}">${icon("copy")}</button><button type="button" class="bd-kind" data-remove title="${escapeHtml(t("Delete"))}" aria-label="${escapeHtml(t("Delete"))}">${icon("trash")}</button>`);
+    if (chosen.length === 1 && chosen[0].type === "link") pieces.push(`<button type="button" class="bd-kind wide" data-open-link title="${escapeHtml(t("Open link"))}">${icon("open")}<span>${escapeHtml(t("Open link"))}</span></button>`);
+    const removable = chosen.some((item) => !item.locked);
+    pieces.push(`<button type="button" class="bd-kind" data-duplicate title="${escapeHtml(t("Duplicate"))} (${MAC ? "⌘" : "Ctrl+"}D)" aria-label="${escapeHtml(t("Duplicate"))}">${icon("copy")}</button>${removable ? `<button type="button" class="bd-kind" data-remove title="${escapeHtml(t("Delete"))}" aria-label="${escapeHtml(t("Delete"))}">${icon("trash")}</button>` : ""}`);
     bar.innerHTML = pieces.map((piece) => `<div class="bd-bar-group">${piece}</div>`).join('<span class="bd-bar-sep"></span>');
     bar.hidden = false;
     placeBar();
     const ids = chosen.map((item) => item.id);
-    bar.querySelectorAll("[data-set-color]").forEach((button) => button.addEventListener("click", () => commit(ids.map((id) => ({ op: "update", id, set: { color: button.dataset.setColor } })))));
-    bar.querySelectorAll("[data-set-shape]").forEach((button) => button.addEventListener("click", () => commit(ids.map((id) => ({ op: "update", id, set: { shape: button.dataset.setShape } })))));
-    bar.querySelectorAll("[data-set-size]").forEach((button) => button.addEventListener("click", () => commit(ids.map((id) => ({ op: "update", id, set: { size: Number(button.dataset.setSize) } })))));
-    bar.querySelectorAll("[data-set-end]").forEach((button) => button.addEventListener("click", () => commit(ids.map((id) => ({ op: "update", id, set: { end: button.dataset.setEnd } })))));
+    const setAll = (set) => commit(ids.map((id) => ({ op: "update", id, set })));
+    bar.querySelectorAll("[data-set-color]").forEach((node) => node.addEventListener("click", () => setAll({ color: node.dataset.setColor })));
+    bar.querySelectorAll("[data-set-shape]").forEach((node) => node.addEventListener("click", () => setAll({ shape: node.dataset.setShape })));
+    bar.querySelectorAll("[data-set-size]").forEach((node) => node.addEventListener("click", () => setAll({ size: Number(node.dataset.setSize) })));
+    bar.querySelectorAll("[data-set-bold]").forEach((node) => node.addEventListener("click", () => setAll({ bold: node.dataset.setBold === "on" })));
+    bar.querySelectorAll("[data-set-align]").forEach((node) => node.addEventListener("click", () => setAll({ align: node.dataset.setAlign })));
+    bar.querySelectorAll("[data-set-style]").forEach((node) => node.addEventListener("click", () => setAll({ style: node.dataset.setStyle })));
+    bar.querySelectorAll("[data-set-dash]").forEach((node) => node.addEventListener("click", () => setAll({ dash: node.dataset.setDash })));
+    bar.querySelectorAll("[data-set-caps]").forEach((node) =>
+      node.addEventListener("click", () => {
+        const [start, end] = node.dataset.setCaps.split(" ");
+        setAll({ start, end });
+      }),
+    );
     bar.querySelector("[data-open-screen]")?.addEventListener("click", () => openCard(chosen[0]));
+    bar.querySelector("[data-open-link]")?.addEventListener("click", () => openLink(chosen[0]));
     bar.querySelector("[data-duplicate]").addEventListener("click", () => duplicateSelection());
-    bar.querySelector("[data-remove]").addEventListener("click", () => removeSelection());
+    bar.querySelector("[data-remove]")?.addEventListener("click", () => removeSelection());
   }
 
   function placeBar() {
@@ -820,9 +1067,9 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     const out = new Set(ids);
     for (const id of ids) {
       const item = all[id];
-      if (item?.type === "section") for (const member of sectionMembers(item, all)) out.add(member.id);
+      if (item?.type === "section") for (const member of [...sectionMembers(item, all), ...innerSections(item, all)]) out.add(member.id);
     }
-    return [...out].filter((id) => all[id] && (all[id].type !== "connector" || all[id].from.id === undefined || all[id].to.id === undefined));
+    return [...out].filter((id) => all[id] && !all[id].locked && (all[id].type !== "connector" || all[id].from.id === undefined || all[id].to.id === undefined));
   }
 
   function startMove(event, id) {
@@ -893,7 +1140,7 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     else bottom = Math.max(top + min, box.y + box.h + dy);
     let w = right - left;
     let h = bottom - top;
-    if (event.shiftKey || kind === "screen") {
+    if (event.shiftKey || KEEPS_RATIO.has(kind)) {
       if (w / h > ratio) w = h * ratio;
       else h = w / ratio;
       if (corner.includes("w")) left = right - w;
@@ -919,6 +1166,7 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     const all = viewItems();
     const hits = Object.values(all)
       .filter((item) => {
+        if (item.locked) return false;
         const box = itemBox(item, all);
         if (item.type === "section") return box.x >= x && box.y >= y && box.x + box.w <= x + w && box.y + box.h <= y + h;
         return box.x < x + w && box.x + box.w > x && box.y < y + h && box.y + box.h > y;
@@ -1059,7 +1307,8 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
   function editText(id, { dropEmpty = false } = {}) {
     if (!canEdit()) return;
     const item = view(id);
-    if (!item || !["sticky", "shape", "text", "section", "connector"].includes(item.type)) return;
+    if (item?.type === "table") return editCell(id, 0, 0);
+    if (!item || !TEXT_EDITABLE.has(item.type)) return;
     editing = id;
     if (item.type === "connector") drawWires(viewItems());
     const holder = item.type === "connector" ? labels.get(id) : nodes.get(id);
@@ -1073,7 +1322,7 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     field.contentEditable = "plaintext-only";
     if (field.contentEditable !== "plaintext-only") field.contentEditable = "true";
     field.spellcheck = false;
-    field.dataset.placeholder = item.type === "section" ? t("Section name") : item.type === "connector" ? t("Label") : t("Add text");
+    field.dataset.placeholder = item.type === "section" ? t("Section name") : item.type === "connector" ? t("Label") : item.type === "link" ? t("Link title") : t("Add text");
     drawSelection();
     field.focus();
     const range = document.createRange();
@@ -1085,19 +1334,19 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     field.addEventListener("dblclick", stop);
     field.addEventListener("keydown", (event) => {
       event.stopPropagation();
-      if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey || item.type === "section" || item.type === "connector"))) {
+      if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey || item.type === "section" || item.type === "connector" || item.type === "link"))) {
         event.preventDefault();
         field.blur();
       }
     });
     field.addEventListener("input", () => {
-      if (item.type === "sticky") fitText(holder, 22, 10);
-      if (item.type === "shape") fitText(holder, 18, 9);
+      if (item.type === "sticky") fitText(holder, item.size ?? 22, Math.min(10, item.size ?? 22));
+      if (item.type === "shape") fitText(holder, item.size ?? 18, Math.min(9, item.size ?? 18));
     });
     field.addEventListener(
       "blur",
       () => {
-        const text = field.innerText.replace(/\n$/, "").slice(0, item.type === "section" ? 120 : 4000);
+        const text = field.innerText.replace(/\n$/, "").slice(0, item.type === "section" ? 120 : item.type === "link" ? 300 : 4000);
         field.contentEditable = "false";
         holder.classList.remove("editing");
         editing = null;
@@ -1120,6 +1369,85 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     );
   }
 
+  function editCell(id, row, column) {
+    if (!canEdit()) return;
+    const item = view(id);
+    const holder = nodes.get(id);
+    const field = holder?.querySelector(`[data-row="${row}"][data-col="${column}"] .bd-text`);
+    if (item?.type !== "table" || !field) return;
+    editing = id;
+    holder.classList.add("editing");
+    field.textContent = item.rows[row][column];
+    field.contentEditable = "plaintext-only";
+    if (field.contentEditable !== "plaintext-only") field.contentEditable = "true";
+    field.spellcheck = false;
+    drawSelection();
+    field.focus();
+    const range = document.createRange();
+    range.selectNodeContents(field);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    let next = null;
+    const stop = (event) => event.stopPropagation();
+    field.addEventListener("pointerdown", stop);
+    field.addEventListener("dblclick", stop);
+    field.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Tab") {
+        event.preventDefault();
+        const columns = item.rows[0].length;
+        const at = row * columns + column + (event.shiftKey ? -1 : 1);
+        if (at >= 0 && at < item.rows.length * columns) next = [Math.floor(at / columns), at % columns];
+        field.blur();
+      } else if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        field.blur();
+      }
+    });
+    field.addEventListener(
+      "blur",
+      () => {
+        const text = field.innerText.replace(/\n$/, "").slice(0, TABLE_CELL);
+        field.contentEditable = "false";
+        holder.classList.remove("editing");
+        editing = null;
+        holder.dataset.key = "";
+        const current = view(id);
+        if (current?.type === "table" && current.rows[row]?.[column] !== undefined && text !== current.rows[row][column]) {
+          const rows = current.rows.map((cells, index) => (index === row ? cells.map((cell, spot) => (spot === column ? text : cell)) : cells));
+          commit([{ op: "update", id, set: { rows } }]);
+        } else render();
+        if (next) editCell(id, ...next);
+        else if (stale) reload();
+      },
+      { once: true },
+    );
+  }
+
+  function reshapeTable(id, change, row, column) {
+    const item = view(id);
+    if (item?.type !== "table") return;
+    const rows = item.rows.map((cells) => [...cells]);
+    const columns = rows[0].length;
+    let widths = item.widths ? [...item.widths] : null;
+    if (change === "add-row" && rows.length < MAX_TABLE_ROWS) rows.splice(row + 1, 0, Array(columns).fill(""));
+    else if (change === "add-column" && columns < MAX_TABLE_COLUMNS) {
+      rows.forEach((cells) => cells.splice(column + 1, 0, ""));
+      if (widths) widths.splice(column + 1, 0, widths[column] ?? 160);
+    } else if (change === "delete-row" && rows.length > 1) rows.splice(row, 1);
+    else if (change === "delete-column" && columns > 1) {
+      rows.forEach((cells) => cells.splice(column, 1));
+      if (widths) widths.splice(column, 1);
+    } else return;
+    const set = { rows, h: Math.max(40, Math.round((item.h * rows.length) / item.rows.length)), w: Math.max(40, Math.round((item.w * rows[0].length) / columns)) };
+    if (widths) set.widths = widths;
+    commit([{ op: "update", id, set }]);
+  }
+
+  function openLink(item) {
+    if (item?.type === "link" && item.url) window.open(item.url, "_blank", "noopener,noreferrer");
+  }
+
   function isFresh(id) {
     const last = history.undo.at(-1);
     return Boolean(last?.redo.length === 1 && last.redo[0].op === "add" && last.redo[0].item.id === id);
@@ -1140,8 +1468,9 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       copy.id = newId;
       delete copy.z;
       delete copy.by;
+      delete copy.locked;
       if (item.type === "connector") {
-        const remap = (end) => (end.id ? { id: map.get(end.id) ?? end.id } : { x: end.x + offset, y: end.y + offset });
+        const remap = (end) => (end.id ? { ...end, id: map.get(end.id) ?? end.id } : { x: end.x + offset, y: end.y + offset });
         copy.from = remap(item.from);
         copy.to = remap(item.to);
       } else {
@@ -1161,9 +1490,10 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
   }
 
   function removeSelection() {
-    if (!selection.size) return;
-    commit([...selection].map((id) => ({ op: "delete", id })));
-    clearSelection();
+    const ids = [...selection].filter((id) => !view(id)?.locked);
+    if (!ids.length) return;
+    commit(ids.map((id) => ({ op: "delete", id })));
+    select([...selection].filter((id) => !ids.includes(id)));
   }
 
   function copySelection() {
@@ -1185,8 +1515,9 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
         copy.id = map.get(item.id);
         delete copy.z;
         delete copy.by;
+        delete copy.locked;
         if (copy.type === "connector") {
-          const remap = (end) => (end.id ? { id: map.get(end.id) ?? end.id } : { x: end.x + shift, y: end.y + shift });
+          const remap = (end) => (end.id ? { ...end, id: map.get(end.id) ?? end.id } : { x: end.x + shift, y: end.y + shift });
           copy.from = remap(item.from);
           copy.to = remap(item.to);
         } else {
@@ -1219,16 +1550,31 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
     if (!selection.has(id)) select([id]);
     const item = view(id);
     const entries = [];
-    if (["sticky", "shape", "text", "section", "connector"].includes(item.type)) entries.push({ label: t("Edit text"), run: () => editText(id) });
+    if (TEXT_EDITABLE.has(item.type)) entries.push({ label: t("Edit text"), run: () => editText(id) });
     if (item.type === "screen") entries.push({ label: t("Open screen"), run: () => openCard(item) });
+    if (item.type === "link") entries.push({ label: t("Open link"), run: () => openLink(item) });
+    if (item.type === "table") {
+      const cell = event.target.closest?.("[data-row]");
+      const row = cell ? Number(cell.dataset.row) : item.rows.length - 1;
+      const column = cell ? Number(cell.dataset.col) : item.rows[0].length - 1;
+      entries.push(
+        { label: t("Edit cell"), run: () => editCell(id, row, column) },
+        { label: t("Add row below"), run: () => reshapeTable(id, "add-row", row, column) },
+        { label: t("Add column to the right"), run: () => reshapeTable(id, "add-column", row, column) },
+        { label: t("Delete row"), run: () => reshapeTable(id, "delete-row", row, column) },
+        { label: t("Delete column"), run: () => reshapeTable(id, "delete-column", row, column) },
+      );
+    }
     if (entries.length) entries.push(null);
+    const chosen = [...selection].map((key) => view(key)).filter(Boolean);
+    const allLocked = chosen.every((entry) => entry.locked);
     entries.push(
       { label: t("Duplicate"), keys: "Mod+D", run: duplicateSelection },
       { label: t("Bring to front"), run: () => commit([...selection].map((key) => ({ op: "front", id: key }))) },
       { label: t("Send to back"), run: () => commit([...selection].map((key) => ({ op: "back", id: key }))) },
-      null,
-      { label: t("Delete"), keys: "⌫", run: removeSelection },
+      { label: t(allLocked ? "Unlock" : "Lock"), run: () => commit(chosen.map((entry) => ({ op: "update", id: entry.id, set: { locked: !allLocked } }))) },
     );
+    if (!allLocked) entries.push(null, { label: t("Delete"), keys: "⌫", run: removeSelection });
     openMenu({ menu, close: closeMenu, event, title: "", entries });
   }
 
@@ -1247,6 +1593,9 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
           if (id && view(id)?.type === "screen") {
             event.stopImmediatePropagation();
             openCard(view(id));
+          } else if (id && view(id)?.type === "link") {
+            event.stopImmediatePropagation();
+            openLink(view(id));
           }
         }
         return;
@@ -1270,12 +1619,18 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
         return;
       }
       if (id) {
+        const locked = Boolean(view(id)?.locked);
         if (event.shiftKey) {
           const next = new Set(selection);
           next.has(id) ? next.delete(id) : next.add(id);
           select([...next]);
-          if (!next.has(id)) return;
+          if (!next.has(id) || locked) return;
         } else if (!selection.has(id)) select([id]);
+        if (locked) {
+          startLasso(event);
+          gesture.clicked = id;
+          return;
+        }
         return startMove(event, id);
       }
       startLasso(event);
@@ -1309,7 +1664,7 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       finishLocal();
     } else if (done.type === "lasso") {
       gesture = null;
-      if (!done.moved && !done.add) clearSelection();
+      if (!done.moved && !done.add) done.clicked ? select([done.clicked]) : clearSelection();
       drawSelection();
       onSelect?.([...selection]);
     } else if (done.type === "create") finishCreate();
@@ -1341,8 +1696,21 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       }
       const item = view(id);
       if (item.type === "screen") return openCard(item);
+      if (item.type === "link") return openLink(item);
       select([id]);
+      if (item.type === "table") {
+        const cell = event.target.closest?.("[data-row]");
+        return editCell(id, cell ? Number(cell.dataset.row) : 0, cell ? Number(cell.dataset.col) : 0);
+      }
       editText(id);
+    },
+    true,
+  );
+
+  layer.addEventListener(
+    "click",
+    (event) => {
+      if (event.target.closest?.(".bd-linkcard-a")) event.preventDefault();
     },
     true,
   );

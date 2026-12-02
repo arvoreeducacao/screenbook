@@ -232,6 +232,7 @@ STATIC_FILES.add("mentions.js");
 STATIC_FILES.add("shot.js");
 STATIC_FILES.add("card-frames.js");
 STATIC_FILES.add("attachments.js");
+STATIC_FILES.add("mermaid.js");
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -435,6 +436,12 @@ async function sendPartHtml(response, book, id, version) {
 
 const COMMENT_BODY_LIMIT = 28_000_000;
 const ATTACHMENT = /^\/api\/attachments\/([\w-]+)\/([\w.-]+)$/;
+const BOARD_IMAGE = /^\/api\/boards\/([\w-]+)\/images\/([\w.-]+)$/;
+const IMAGE_HEADERS = {
+  "Cache-Control": "private, max-age=31536000, immutable",
+  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "X-Content-Type-Options": "nosniff",
+};
 
 async function sendAttachment(response, book, screen, file) {
   const { data, type } = await book.commentImage(screen, file);
@@ -669,6 +676,10 @@ async function apiRoute({ book, key, live, ai, auth, request, response, path, ur
   if (request.method === "POST" && (match = path.match(/^\/api\/stickies\/([\w-]+)\/delete$/))) {
     const body = await readBody(request);
     return send(response, 200, await book.removeSticky({ id: match[1], by: user?.name ?? body.by }));
+  }
+  if (request.method === "GET" && (match = path.match(BOARD_IMAGE))) {
+    const { data, type } = await book.boardImage(match[1], match[2]);
+    return send(response, 200, data, type, IMAGE_HEADERS);
   }
   if (request.method === "GET" && (match = path.match(/^\/api\/boards\/([\w-]+)$/))) {
     const board = await book.board(match[1]);
