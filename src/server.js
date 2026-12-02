@@ -604,7 +604,8 @@ async function connectRoute({ request, response, url, auth, keys }) {
   return response.end();
 }
 
-export function createViewerServer({ store, auth = null, live = createLive(), ai = null, keys = createKeys({ store }), people = null, makeThumb = defaultThumb, takeShot = defaultShot, notice = null }) {
+export function createViewerServer({ store, auth = null, live = createLive(), ai: givenAi = null, keys = createKeys({ store }), people = null, makeThumb = defaultThumb, takeShot = defaultShot, notice = null }) {
+  const ai = notice ? null : givenAi;
   const single = new Book(store);
   const seen = new Map();
   const bookFor = productBooks(store);

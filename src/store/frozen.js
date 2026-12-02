@@ -1,4 +1,4 @@
-const STILL_WRITABLE = /(^|\/)screens\/[\w-]+\/v\d+(\.png|\.thumb(\.[\w-]+)?\.webp)$|(^|\/)presence\/[\w.-]+\.json$|^_(keys|accounts)\//;
+const STILL_WRITABLE = /(^|\/)screens\/[\w-]+\/v\d+(\.png|\.thumb(\.[\w-]+)?\.webp)$|(^|\/)presence\/[\w.-]+\.json$|^_keys\//;
 
 export function frozenStore(store, notice) {
   const refuse = (path) => {
