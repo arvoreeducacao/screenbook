@@ -79,7 +79,9 @@ export function singleWriter(store, { cacheBytes = CACHE_BYTES, metadataCacheByt
   async function write(path, data) {
     const buffer = Buffer.from(data);
     loading.delete(path);
-    const saving = store.write(path, buffer).then(async () => {
+    const previous = writing.get(path)?.catch(() => {}) ?? Promise.resolve();
+    const saving = previous.then(async () => {
+      await store.write(path, buffer);
       (await keys()).add(path);
       loading.delete(path);
       cacheFor(path).set(path, buffer);

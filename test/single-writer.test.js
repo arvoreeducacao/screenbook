@@ -67,6 +67,28 @@ test("a read that starts during a slow write gets the new file", async () => {
   assert.equal(seen.toString("utf8"), '{"name":"new"}');
 });
 
+test("two writes of the same file land in the order they were made", async () => {
+  const files = new Map();
+  const raw = {
+    kind: "s3",
+    describe: () => "memory",
+    async read(path) {
+      return files.has(path) ? Buffer.from(files.get(path)) : null;
+    },
+    async write(path, data) {
+      await new Promise((resolve) => setTimeout(resolve, String(data).includes("first") ? 20 : 1));
+      files.set(path, Buffer.from(data));
+    },
+    async list() {
+      return [...files.keys()];
+    },
+  };
+  const store = singleWriter(raw);
+  await Promise.all([store.write("crm/project.json", '{"name":"first"}'), store.write("crm/project.json", '{"name":"second"}')]);
+  assert.equal(files.get("crm/project.json").toString("utf8"), '{"name":"second"}');
+  assert.equal((await store.read("crm/project.json")).toString("utf8"), '{"name":"second"}');
+});
+
 test("people polling the overview at the same time share one build of it", async () => {
   const book = new Book(singleWriter(countingStore(new Map())));
   let builds = 0;
