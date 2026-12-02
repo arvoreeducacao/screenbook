@@ -76,7 +76,7 @@ Every screen has a number, shown on the canvas next to its name (the `#number` i
 - Pieces that repeat across screens are **components** (shared parts): the sidebar, the top bar, CSS the product's `head.html` lacks. A product keeps **one component per role**, named after the role (`sidebar`, `topbar`, `styles`), never after a mission or a version (`checkout-sidebar`, `rail-v2`). See section 5c.
 - Small fix: pass `edits` (`old_string`/`new_string`) instead of resending the whole html.
 - Fixing your own draft that nobody commented on yet: pass `amend: true`, so the broken try does not stay in the history people review. Once someone commented on a version, draw a new one.
-- Put `data-el="stable-name"` on every piece people may comment on: buttons, fields, cards, rows, notices. The name describes the piece (`place-order`), never its look, and never changes between versions; comments are pinned to it.
+- Put `data-el="stable-name"` on every piece people may comment on: headings, text blocks, images, buttons, fields, cards, rows, notices. A piece inside another piece gets its own name: the title of a card is not the card. The name describes the piece (`place-order`), never its look, and never changes between versions; comments are pinned to it.
 - Desktop is 1280×800 by default. For phone screens pass `width: 375, height: 812`, and use `screenshot` with `mobile: true` to check a desktop screen at phone width.
 - Realistic made-up data in the product's language. Never real names of people or customers, tokens or production data.
 - When a piece leads to another screen, link it (section 5b).
