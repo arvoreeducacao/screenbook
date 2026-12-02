@@ -84,6 +84,7 @@ export const BRIDGE = `<script>
     parent.postMessage({ type: "edit-pick", els: picked.slice(), info: picked.length ? describe(picked[0]) : null }, "*");
   }, true);
   window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) return;
     var data = event.data || {};
     if (data.type === "mode") {
       commenting = !!data.comment;
