@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { Book } from "./book.js";
-import { STATIC_FILES, STATIC_TYPES as TYPES, readStatic, viewerPage as hostedViewerPage, withBridges } from "./host.js";
+import { STATIC_FILES, STATIC_TYPES as TYPES, readStatic, viewerPage as hostedViewerPage, withBridges, withNotice } from "./host.js";
 import { createLive } from "./live.js";
 import { createProduct, isMulti, listProducts, productBooks, productSummaries } from "./products.js";
 import { RPC_METHODS, decode, encode } from "./remote.js";
@@ -35,8 +35,8 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function viewerPage(base) {
-  return hostedViewerPage({ base });
+function viewerPage(base, notice = null) {
+  return hostedViewerPage({ base, notice });
 }
 
 const LINK_PREVIEW_BOTS = /Slackbot|Twitterbot|facebookexternalhit|LinkedInBot|WhatsApp|Discordbot|TelegramBot|SkypeUriPreview|Googlebot/i;
@@ -604,7 +604,7 @@ async function connectRoute({ request, response, url, auth, keys }) {
   return response.end();
 }
 
-export function createViewerServer({ store, auth = null, live = createLive(), ai = null, keys = createKeys({ store }), people = null, makeThumb = defaultThumb, takeShot = defaultShot }) {
+export function createViewerServer({ store, auth = null, live = createLive(), ai = null, keys = createKeys({ store }), people = null, makeThumb = defaultThumb, takeShot = defaultShot, notice = null }) {
   const single = new Book(store);
   const seen = new Map();
   const bookFor = productBooks(store);
@@ -650,12 +650,13 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
     if (!(await isMultiNow())) {
       if (request.method === "GET" && path === "/api/me") return send(response, 200, { auth: Boolean(auth), user, ai: Boolean(ai) });
       if (path.startsWith("/api/")) return apiRoute({ book: single, key: "", live, ai, auth, request, response, path, url, user, people, seen, makeThumb, takeShot });
-      if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage(""), TYPES[".html"]);
+      if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage("", notice), TYPES[".html"]);
       return send(response, 404, { error: "not found" });
     }
 
     if (request.method === "GET" && path === "/") {
-      return send(response, 200, productsPage(languageOf(request), await productSummaries(store)), TYPES[".html"]);
+      const page = productsPage(languageOf(request), await productSummaries(store));
+      return send(response, 200, notice ? withNotice(page, notice) : page, TYPES[".html"]);
     }
     if (request.method === "POST" && path === "/api/rpc") {
       return rpcCall(
@@ -690,7 +691,7 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
     }
     if (request.method === "GET" && rest === "/api/me") return send(response, 200, { auth: Boolean(auth), user, ai: Boolean(ai) });
     if (rest.startsWith("/api/")) return apiRoute({ book, key: product, live, ai, auth, request, response, path: rest, url, user, people, seen, makeThumb, takeShot });
-    if (request.method === "GET" && rest === "/") return send(response, 200, await viewerPage(`/${product}`), TYPES[".html"]);
+    if (request.method === "GET" && rest === "/") return send(response, 200, await viewerPage(`/${product}`, notice), TYPES[".html"]);
     if (request.method === "GET" && STATIC_FILES.has(rest.slice(1))) return staticRoute(response, rest.slice(1));
     return send(response, 404, { error: "not found" });
   }

@@ -26,13 +26,18 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-export async function viewerPage({ base, assets = "/" }) {
+export async function viewerPage({ base, assets = "/", notice = null }) {
   const prefix = assets.endsWith("/") ? assets : `${assets}/`;
   let html = await readFile(join(VIEWER_DIR, "index.html"), "utf8");
   if (prefix !== "/") {
     html = html.replace(/(href|src)="\/([\w.-]+)"/g, (whole, attribute, file) => (STATIC_FILES.has(file) ? `${attribute}="${prefix}${file}"` : whole));
   }
-  return html.replace("</head>", `  <meta name="screenbook-base" content="${escapeHtml(base)}">\n</head>`);
+  const withBase = html.replace("</head>", `  <meta name="screenbook-base" content="${escapeHtml(base)}">\n</head>`);
+  return notice ? withNotice(withBase, notice) : withBase;
+}
+
+export function withNotice(html, notice) {
+  return html.replace(/<body([^>]*)>/, (body) => `${body}<div class="frozen-notice" role="status">${escapeHtml(notice)}</div>`);
 }
 
 export async function readStatic(file) {
