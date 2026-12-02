@@ -125,6 +125,7 @@ docker run -p 4600:4600 \
 | `SCREENBOOK_PUBLIC_URL` | The public address, for login callbacks and links. |
 | `SCREENBOOK_GITHUB_APP_ID`, `SCREENBOOK_GITHUB_APP_PRIVATE_KEY` | GitHub App credentials, for a GitHub store. |
 | `SCREENBOOK_AI` | `off` disables the built-in AI. |
+| `SCREENBOOK_READ_ONLY` | A notice text. When set, the Screenbook only reads: every write (from the browser, a chat or the built-in AI) answers 503 with this text, the AI is off, and every page shows the text at the top. Screenshots, thumbnails, presence and keys are still saved. Use it while the screens move somewhere else. |
 | `SCREENBOOK_AI_MODEL`, `SCREENBOOK_AI_SLOTS` | Model for the built-in AI (default `opus`) and how many runs at once (default 2). |
 | `SCREENBOOK_CHROME` | Path to Chrome or Chromium, if it is not in a standard place. |
 | `SCREENBOOK_HANDLE`, `SCREENBOOK_VIEWER`, `SCREENBOOK_TOKEN` | Client side: the agent's handle, the canvas address, and a key that overrides the saved one. |
