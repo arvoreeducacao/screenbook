@@ -960,8 +960,12 @@ function pointFor(root, version) {
     return root.point ?? null;
   }
   const box = first && boxes?.[first];
-  if (box) return { x: Math.min(0.97, box.left + box.width), y: Math.min(0.97, box.top) };
+  if (box && !(root.point && coversScreen(box))) return { x: Math.min(0.97, box.left + box.width), y: Math.min(0.97, box.top) };
   return root.point ?? { x: 1, y: 0 };
+}
+
+function coversScreen(box) {
+  return box.width >= 0.98 && box.height >= 0.98;
 }
 
 function pieceAt(item, point) {
@@ -1014,7 +1018,11 @@ async function loadBoxes(screen, version) {
   if (key in state.boxes) return;
   state.boxes[key] = undefined;
   const answer = await askProbe(screen, version, { type: "boxes" }, BOXES_TIMEOUT_MS);
-  state.boxes[key] = answer?.boxes ?? {};
+  if (!answer) {
+    delete state.boxes[key];
+    return;
+  }
+  state.boxes[key] = answer.boxes ?? {};
   renderPins();
 }
 
