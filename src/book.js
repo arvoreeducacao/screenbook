@@ -141,6 +141,17 @@ function wordsOf(text) {
 export class Book {
   constructor(store) {
     this.store = store;
+    this.running = new Map();
+  }
+
+  once(key, work) {
+    const running = this.running.get(key);
+    if (running) return running;
+    const run = work().finally(() => {
+      if (this.running.get(key) === run) this.running.delete(key);
+    });
+    this.running.set(key, run);
+    return run;
   }
 
   saving(message, work) {
@@ -1419,7 +1430,11 @@ export class Book {
     return meta;
   }
 
-  async sharedOverview(share) {
+  sharedOverview(share) {
+    return this.once(`shared-overview:${share.token}`, () => this.buildSharedOverview(share));
+  }
+
+  async buildSharedOverview(share) {
     const [project, screens, flows, notes] = await Promise.all([this.project(), this.screens(), this.flows(), this.allComments()]);
     const ids = new Set(Object.keys(share.record.screens));
     const visible = screens
@@ -1599,7 +1614,11 @@ export class Book {
     return (await Promise.all(paths.map((path) => this.readJson(path)))).filter(Boolean);
   }
 
-  async overview(handle) {
+  overview(handle) {
+    return this.once(`overview:${String(handle ?? "").toLowerCase()}`, () => this.buildOverview(handle));
+  }
+
+  async buildOverview(handle) {
     const [project, screens, proposals, flows, waiting, notes, parts, shares, stickies] = await Promise.all([
       this.project(),
       this.screens(),

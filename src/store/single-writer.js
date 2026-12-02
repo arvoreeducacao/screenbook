@@ -1,27 +1,48 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 const CACHE_BYTES = 192 * 1024 * 1024;
+const METADATA_CACHE_BYTES = 64 * 1024 * 1024;
+const METADATA = /\.jsonl?$/;
 
-export function singleWriter(store, { cacheBytes = CACHE_BYTES } = {}) {
-  const cache = new Map();
-  let cached = 0;
+function lruCache(limit) {
+  const entries = new Map();
+  let used = 0;
+
+  return {
+    has: (path) => entries.has(path),
+    get(path) {
+      const data = entries.get(path);
+      entries.delete(path);
+      entries.set(path, data);
+      return data;
+    },
+    set(path, data) {
+      if (entries.has(path)) {
+        used -= entries.get(path)?.length ?? 0;
+        entries.delete(path);
+      }
+      if (data && data.length > limit / 8) return;
+      entries.set(path, data);
+      used += data?.length ?? 0;
+      for (const [key, item] of entries) {
+        if (used <= limit) break;
+        entries.delete(key);
+        used -= item?.length ?? 0;
+      }
+    },
+  };
+}
+
+export function singleWriter(store, { cacheBytes = CACHE_BYTES, metadataCacheBytes = METADATA_CACHE_BYTES } = {}) {
+  const files = lruCache(cacheBytes);
+  const metadata = lruCache(metadataCacheBytes);
+  const loading = new Map();
   let index = null;
   let chain = Promise.resolve();
   const inside = new AsyncLocalStorage();
 
-  function remember(path, data) {
-    const previous = cache.get(path);
-    if (previous) cached -= previous.length;
-    cache.delete(path);
-    if (data && data.length > cacheBytes / 8) return;
-    const value = data ?? Buffer.alloc(0);
-    cache.set(path, data);
-    cached += value.length;
-    for (const [key, item] of cache) {
-      if (cached <= cacheBytes) break;
-      cache.delete(key);
-      cached -= item?.length ?? 0;
-    }
+  function cacheFor(path) {
+    return METADATA.test(path) ? metadata : files;
   }
 
   async function keys() {
@@ -30,24 +51,34 @@ export function singleWriter(store, { cacheBytes = CACHE_BYTES } = {}) {
   }
 
   async function read(path) {
-    if (cache.has(path)) {
-      const data = cache.get(path);
-      cache.delete(path);
-      cache.set(path, data);
-      return data;
-    }
+    const cache = cacheFor(path);
+    if (cache.has(path)) return cache.get(path);
     const known = await keys();
     if (!known.has(path)) return null;
-    const data = await store.read(path);
-    remember(path, data);
-    return data;
+    if (loading.has(path)) return loading.get(path);
+    const pending = store.read(path).then(
+      (data) => {
+        if (loading.get(path) === pending) {
+          loading.delete(path);
+          cache.set(path, data);
+        }
+        return data;
+      },
+      (error) => {
+        if (loading.get(path) === pending) loading.delete(path);
+        throw error;
+      },
+    );
+    loading.set(path, pending);
+    return pending;
   }
 
   async function write(path, data) {
     const buffer = Buffer.from(data);
     await store.write(path, buffer);
     (await keys()).add(path);
-    remember(path, buffer);
+    loading.delete(path);
+    cacheFor(path).set(path, buffer);
   }
 
   function transaction(message, work) {
