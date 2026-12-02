@@ -37,6 +37,7 @@ export function singleWriter(store, { cacheBytes = CACHE_BYTES, metadataCacheByt
   const files = lruCache(cacheBytes);
   const metadata = lruCache(metadataCacheBytes);
   const loading = new Map();
+  const writing = new Map();
   let index = null;
   let chain = Promise.resolve();
   const inside = new AsyncLocalStorage();
@@ -51,6 +52,8 @@ export function singleWriter(store, { cacheBytes = CACHE_BYTES, metadataCacheByt
   }
 
   async function read(path) {
+    const saving = writing.get(path);
+    if (saving) await saving.catch(() => {});
     const cache = cacheFor(path);
     if (cache.has(path)) return cache.get(path);
     const known = await keys();
@@ -75,10 +78,20 @@ export function singleWriter(store, { cacheBytes = CACHE_BYTES, metadataCacheByt
 
   async function write(path, data) {
     const buffer = Buffer.from(data);
-    await store.write(path, buffer);
-    (await keys()).add(path);
     loading.delete(path);
-    cacheFor(path).set(path, buffer);
+    const previous = writing.get(path)?.catch(() => {}) ?? Promise.resolve();
+    const saving = previous.then(async () => {
+      await store.write(path, buffer);
+      (await keys()).add(path);
+      loading.delete(path);
+      cacheFor(path).set(path, buffer);
+    });
+    writing.set(path, saving);
+    try {
+      await saving;
+    } finally {
+      if (writing.get(path) === saving) writing.delete(path);
+    }
   }
 
   function transaction(message, work) {
