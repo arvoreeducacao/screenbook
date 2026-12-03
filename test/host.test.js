@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readStatic, viewerPage, withBridges } from "../src/host.js";
+import { fileForHost, readStatic, viewerForHost, viewerPage, withBridges } from "../src/host.js";
 
 test("the viewer page carries its base and keeps root assets on its own server", async () => {
   const page = await viewerPage({ base: "/storefront" });
@@ -36,3 +36,32 @@ test("screen bridges go before the end of the body, or at the end when there is 
   assert.match(withBody, /<main>Hi<\/main><script>[\s\S]*<\/script><\/body><\/html>$/);
   assert.match(withBridges("<main>Hi</main>"), /^<main>Hi<\/main><script>/);
 });
+
+const hosted = { base: "/api/files/abc/viewer", assets: "/screens-viewer", home: "/drive", head: '<script src="/extra.js"></script>\n' };
+
+test("another app serves the current viewer by default, under its own path, with its home and head", async () => {
+  const { html, beta } = await viewerForHost(hosted);
+  assert.equal(beta, true);
+  assert.match(html, /src="\/screens-viewer\/_beta\/app\.js\?v=[0-9a-f]+"/);
+  assert.match(html, /<meta name="screenbook-base" content="\/api\/files\/abc\/viewer">/);
+  assert.match(html, /<a class="tb-home" href="\/drive" target="_top"/);
+  assert.match(html, /<meta name="screenbook-products" content="off">/);
+  assert.match(html, /<script src="\/extra\.js"><\/script>\n<\/head>/);
+  assert.doesNotMatch(html, /fonts\.googleapis\.com/);
+});
+
+test("another app serves the classic viewer to someone who chose it", async () => {
+  const { html, beta } = await viewerForHost({ ...hosted, cookie: "theme=dark; screenbook_viewer=classic" });
+  assert.equal(beta, false);
+  assert.match(html, /src="\/screens-viewer\/app\.js"/);
+  assert.match(html, /<a class="sb-home" href="\/drive" target="_top"/);
+  assert.doesNotMatch(html, /_beta/);
+});
+
+test("the hosted files are only the viewers' own", async () => {
+  assert.equal((await fileForHost("style.css"))?.type, "text/css; charset=utf-8");
+  assert.equal((await fileForHost("_beta/v2.css"))?.type, "text/css; charset=utf-8");
+  assert.equal(await fileForHost("_beta/../package.json"), null);
+  assert.equal(await fileForHost("../package.json"), null);
+});
+

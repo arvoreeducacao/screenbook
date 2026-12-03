@@ -11,7 +11,7 @@ import { closedLabel, closedVersion, isClosed, pinnedVersions } from "./proposal
 import { annotationPreview, isAnnotation, splitAnnotations } from "./annotations.js";
 import { arrange, columnsPerRow, packBoxes } from "./arrange.js";
 import { FLOW, layoutFlow } from "./flow.js";
-import { createTabs } from "./tabs.js";
+import { createTabs, goHome } from "./tabs.js";
 import { createLayers } from "./layers.js";
 import { createComponents, shotStamp } from "./components.js";
 import { SHOT_SCALE } from "./shot.js";
@@ -4417,7 +4417,7 @@ $("#file-menu").addEventListener("click", (event) => {
     entries: [
       { label: t("Actions…"), keys: "Mod+K", run: () => palette.open() },
       null,
-      { label: t("All products"), run: () => (location.href = "/") },
+      { label: t("All products"), run: goHome },
       ...(shared ? [] : [{ label: t("Rename page"), run: () => tabs.renameCurrent() }]),
       null,
       { label: t("Keyboard shortcuts"), keys: "?", run: () => palette.shortcuts() },
