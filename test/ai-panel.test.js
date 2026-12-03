@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expandCommand, formatReply, mentionsIn, modelChoices, safeLink, trailSummary } from "../viewer/ai.js";
+import { approvalChoices, expandCommand, formatReply, mentionsIn, modelChoices, safeLink, trailSummary } from "../viewer/ai.js";
 
 test("a slash command turns into the full request and keeps what the person added", () => {
   const variation = expandCommand("/variation more compact");
@@ -41,4 +41,11 @@ test("the host's links only open a page of the host or a web address", () => {
   assert.equal(safeLink("//evil.example.com"), "/");
   assert.equal(safeLink("/\\evil.example.com"), "/");
   assert.equal(safeLink(undefined), "/");
+});
+
+test("an approval offers allow in this chat and always allow only when the host lets the person choose them", () => {
+  const texts = { deny: "Deny", allowSession: "Allow for this chat", allowAlways: "Always allow", allowOnce: "Allow once" };
+  assert.deepEqual(approvalChoices({ sessionAllowed: true, alwaysAllowed: true }, texts).map((choice) => choice.decision), ["deny", "allow_session", "allow_always", "allow_once"]);
+  assert.deepEqual(approvalChoices({ sessionAllowed: false, alwaysAllowed: false }, texts).map((choice) => choice.decision), ["deny", "allow_once"]);
+  assert.deepEqual(approvalChoices({ sessionAllowed: true, alwaysAllowed: true }, { ...texts, allowAlways: undefined }).map((choice) => choice.decision), ["deny", "allow_session", "allow_once"]);
 });
