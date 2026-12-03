@@ -33,33 +33,55 @@ test("sections nobody placed fall on the first page, and gone sections drop out"
 });
 
 test("a page is created, renamed, reordered and receives a section", async () => {
-  const book = await bookWithSections(["Orders", "Returns"]);
+  const book = await bookWithSections(["Orders · list", "Orders · returns"]);
   const created = await book.createPage({ name: "Archive", by: "Ana" });
   assert.equal(created.id, "archive");
-  assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["orders", "returns"]], ["archive", []]]);
-  await book.moveSection({ section: "returns", page: "archive", by: "Ana" });
+  assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["orders-list", "orders-returns"]], ["archive", []]]);
+  await book.moveSection({ section: "orders-returns", page: "archive", by: "Ana" });
   await book.updatePage({ page: "archive", name: "Archived", index: 0, by: "Ana" });
   const pages = pagesOf(await book.project());
-  assert.deepEqual(pages.map((page) => page.name), ["Archived", "Screens"]);
-  assert.deepEqual(shape(pages), [["archive", ["returns"]], ["telas", ["orders"]]]);
+  assert.deepEqual(pages.map((page) => page.name), ["Archived", "Orders"]);
+  assert.deepEqual(shape(pages), [["archive", ["orders-returns"]], ["telas", ["orders-list"]]]);
 });
 
-test("a new section drawn later lands on the first page", async () => {
-  const book = await bookWithSections(["Orders"]);
-  await book.createPage({ name: "Other" });
-  await book.updatePage({ page: "other", index: 0 });
-  await book.writeScreen({ proposal: "p", screen: "fresh", section: "Fresh", html: "<p>n</p>" });
-  assert.deepEqual(shape(pagesOf(await book.project())), [["other", ["fresh"]], ["telas", ["orders"]]]);
+test("a new subject gets a page of its own, and a new part of a subject joins its page", async () => {
+  const book = await bookWithSections(["Orders · list"]);
+  assert.deepEqual(pagesOf(await book.project()).map((page) => [page.id, page.name]), [["telas", "Orders"]]);
+  await book.createPage({ name: "Ideas", kind: "board" });
+  await book.writeScreen({ proposal: "p", screen: "detail", section: "Orders · detail", html: "<p>n</p>" });
+  await book.writeScreen({ proposal: "p", screen: "refund", section: "Returns: refund", html: "<p>n</p>" });
+  await book.writeScreen({ proposal: "p", screen: "refund-done", section: "Returns · done", html: "<p>n</p>" });
+  const pages = pagesOf(await book.project());
+  assert.deepEqual(pages.map((page) => [page.id, page.name]), [["telas", "Orders"], ["returns", "Returns"], ["ideas", "Ideas"]]);
+  assert.deepEqual(shape(pages), [["telas", ["orders-list", "orders-detail"]], ["returns", ["returns-refund", "returns-done"]], ["ideas", []]]);
+});
+
+test("a section made by arranging the canvas also gets the page of its subject", async () => {
+  const book = await bookWithSections(["Orders · list", "Orders · detail"]);
+  await book.arrange({ sections: [{ name: "Orders · list", screens: ["screen-Orders · list"] }, { name: "Billing · invoices", screens: ["screen-Orders · detail"] }] });
+  assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["orders-list", "orders-detail"]], ["billing", ["billing-invoices"]]]);
+});
+
+test("several new sections of one subject made in one arrange share a new page", async () => {
+  const book = await bookWithSections(["Orders · list", "Orders · detail"]);
+  await book.arrange({
+    sections: [
+      { name: "Billing · invoices", screens: ["screen-Orders · list"] },
+      { name: "Billing · receipts", screens: ["screen-Orders · detail"] },
+      { name: "Billing · refunds", screens: [] },
+    ],
+  });
+  assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["orders-list", "orders-detail"]], ["billing", ["billing-invoices", "billing-receipts", "billing-refunds"]]]);
 });
 
 test("deleting a page hands its sections to the page before it", async () => {
-  const book = await bookWithSections(["A", "B"]);
+  const book = await bookWithSections(["Area · a", "Area · b"]);
   await book.createPage({ name: "Two" });
-  await book.moveSection({ section: "b", page: "two" });
+  await book.moveSection({ section: "area-b", page: "two" });
   await assert.rejects(book.createPage({ name: "  " }), /needs a name/);
   const result = await book.deletePage({ page: "two" });
   assert.equal(result.movedTo, "telas");
-  assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["a", "b"]]]);
+  assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["area-a", "area-b"]]]);
   await assert.rejects(book.deletePage({ page: "telas" }), /last page/);
 });
 

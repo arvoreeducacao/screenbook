@@ -263,7 +263,7 @@ export function buildTools(
         proposal_title: z.string().optional().describe("human title for a new proposal"),
         screen: z.string().optional().describe("id of an existing screen, or of the new one"),
         name: z.string().optional().describe("human name, required for a new screen"),
-        section: z.string().optional().describe('section of the product, required for a new screen. Name it "subject · part" ("Painel 2.0 · Relatórios"): a new section joins the page that already holds that subject'),
+        section: z.string().optional().describe('section of the product, required for a new screen. Name it "subject · part" ("Painel 2.0 · Relatórios"): a new section joins the page that already holds that subject, and a new subject gets a page of its own'),
         route: z.string().optional(),
         html: z.string().optional().describe("the whole screen; leave out when passing edits"),
         edits: z
