@@ -11,7 +11,7 @@ import { RPC_METHODS, decode, encode } from "./remote.js";
 import { createKeys, isLoopback } from "./keys.js";
 import { stampAuthor } from "./ai/index.js";
 import { BETA_DIR, BETA_PREFIX, betaPage, betaStatic, pinnedPage, wantsBeta } from "./beta.js";
-import { createInvites, inviteDialog } from "./invite.js";
+import { createWhatsNew, withWhatsNew } from "./whats-new.js";
 import { pickLang, translate } from "../viewer-beta/i18n.js";
 
 const COMPRESSIBLE = /^(application\/json|text\/|image\/svg)/;
@@ -90,8 +90,8 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function viewerPage(request, base, notice = null, alwaysBeta = false) {
-  return alwaysBeta || wantsBeta(request) ? betaPage({ base, notice }) : hostedViewerPage({ base, notice });
+function viewerPage(request, base, { notice = null, alwaysBeta = false, whatsNew = false } = {}) {
+  return alwaysBeta || wantsBeta(request) ? betaPage({ base, notice, whatsNew: whatsNew ? languageOf(request) : null }) : hostedViewerPage({ base, notice });
 }
 
 const LINK_PREVIEW_BOTS = /Slackbot|Twitterbot|facebookexternalhit|LinkedInBot|WhatsApp|Discordbot|TelegramBot|SkypeUriPreview|Googlebot/i;
@@ -194,14 +194,14 @@ function productCard(language, product, beta) {
 const CLASSIC_FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap";
 const BETA_FONTS = "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap";
 
-function productsPage(language, products, { beta = null, invite = false } = {}) {
+function productsPage(language, products, { beta = null } = {}) {
   const tr = (text) => escapeHtml(translate(language, text));
   const items = [...products]
     .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
     .map((product) => productCard(language, product, beta))
     .join("");
   const total = products.length;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Screenbook</title><link rel="icon" href="/logo.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="${beta ? BETA_FONTS : CLASSIC_FONTS}"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/home.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem("screenbook.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script></head><body class="home"><aside class="home-side" id="home-side"><div class="home-brand"><img src="/logo.svg" alt=""><b>Screenbook</b>${beta ? `<span class="beta-chip">${tr("Beta")}</span>` : ""}</div><label class="home-search">${ICONS.search}<input id="home-search" type="search" placeholder="${tr("Search products")}" autocomplete="off"></label><nav class="home-nav"><button class="home-nav-item on" data-view="recent">${ICONS.clock}<span>${tr("Recent")}</span></button><button class="home-nav-item" data-view="all">${ICONS.folder}<span>${tr("All products")}</span><em>${total}</em></button></nav><div class="home-side-fill"></div><nav class="home-nav"><button class="home-nav-item" id="home-create-side">${ICONS.plus}<span>${tr("Create product")}</span></button><button class="home-nav-item" id="home-theme">${ICONS.theme}<span>${tr("Theme")}</span></button><hr class="home-rule">${beta ? `<button class="home-nav-item" id="home-version" data-version="classic">${ICONS.back}<span>${tr("Go back to the old version")}</span></button>` : `<button class="home-nav-item" id="home-version" data-version="beta">${ICONS.flask}<span>${tr("Try the beta")}</span></button>`}</nav></aside><main class="home-main"><header class="home-head"><button class="home-icon home-menu" id="home-menu" aria-label="Menu">${ICONS.list}</button><h1 id="home-title">${tr("Recent")}</h1><div class="home-tools"><div class="home-seg" role="group" aria-label="${tr("Sort")}"><button data-sort="updated" class="on">${tr("Last edited")}</button><button data-sort="name">${tr("Name")}</button></div><div class="home-seg home-seg-icons" role="group" aria-label="${tr("Layout")}"><button data-layout="grid" class="on" aria-label="${tr("Grid")}" title="${tr("Grid")}">${ICONS.grid}</button><button data-layout="list" aria-label="${tr("List")}" title="${tr("List")}">${ICONS.list}</button></div><div class="home-create"><button class="home-new" id="home-create">${ICONS.plus}<span>${tr("New product")}</span></button><form class="home-pop" id="home-pop" hidden><label for="home-new-name">${tr("Product name")}</label><input id="home-new-name" required maxlength="60" placeholder="${tr("e.g. Storefront")}" autocomplete="off"><p class="home-pop-error" id="home-pop-error" hidden></p><div class="home-pop-actions"><button type="button" class="btn" id="home-pop-cancel">${tr("Cancel")}</button><button class="btn primary">${tr("Create")}</button></div></form></div></div></header><section class="home-grid" id="home-grid">${beta && items ? listHead(language) : ""}${items}</section><p class="home-empty" id="home-empty"${items ? " hidden" : ""}>${items ? tr("No product with that name.") : tr("No products yet. Create the first one or ask in a chat.")}</p></main>${invite ? inviteDialog(language) : ""}<script type="module" src="/home.js"></script></body></html>`;
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Screenbook</title><link rel="icon" href="/logo.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="${beta ? BETA_FONTS : CLASSIC_FONTS}"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/home.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem("screenbook.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script></head><body class="home"><aside class="home-side" id="home-side"><div class="home-brand"><img src="/logo.svg" alt=""><b>Screenbook</b>${beta ? `<span class="beta-chip">${tr("Beta")}</span>` : ""}</div><label class="home-search">${ICONS.search}<input id="home-search" type="search" placeholder="${tr("Search products")}" autocomplete="off"></label><nav class="home-nav"><button class="home-nav-item on" data-view="recent">${ICONS.clock}<span>${tr("Recent")}</span></button><button class="home-nav-item" data-view="all">${ICONS.folder}<span>${tr("All products")}</span><em>${total}</em></button></nav><div class="home-side-fill"></div><nav class="home-nav"><button class="home-nav-item" id="home-create-side">${ICONS.plus}<span>${tr("Create product")}</span></button><button class="home-nav-item" id="home-theme">${ICONS.theme}<span>${tr("Theme")}</span></button><hr class="home-rule">${beta ? `<button class="home-nav-item" id="home-version" data-version="classic">${ICONS.back}<span>${tr("Go back to the old version")}</span></button>` : `<button class="home-nav-item" id="home-version" data-version="beta">${ICONS.flask}<span>${tr("Use the new version")}</span></button>`}</nav></aside><main class="home-main"><header class="home-head"><button class="home-icon home-menu" id="home-menu" aria-label="Menu">${ICONS.list}</button><h1 id="home-title">${tr("Recent")}</h1><div class="home-tools"><div class="home-seg" role="group" aria-label="${tr("Sort")}"><button data-sort="updated" class="on">${tr("Last edited")}</button><button data-sort="name">${tr("Name")}</button></div><div class="home-seg home-seg-icons" role="group" aria-label="${tr("Layout")}"><button data-layout="grid" class="on" aria-label="${tr("Grid")}" title="${tr("Grid")}">${ICONS.grid}</button><button data-layout="list" aria-label="${tr("List")}" title="${tr("List")}">${ICONS.list}</button></div><div class="home-create"><button class="home-new" id="home-create">${ICONS.plus}<span>${tr("New product")}</span></button><form class="home-pop" id="home-pop" hidden><label for="home-new-name">${tr("Product name")}</label><input id="home-new-name" required maxlength="60" placeholder="${tr("e.g. Storefront")}" autocomplete="off"><p class="home-pop-error" id="home-pop-error" hidden></p><div class="home-pop-actions"><button type="button" class="btn" id="home-pop-cancel">${tr("Cancel")}</button><button class="btn primary">${tr("Create")}</button></div></form></div></div></header><section class="home-grid" id="home-grid">${beta && items ? listHead(language) : ""}${items}</section><p class="home-empty" id="home-empty"${items ? " hidden" : ""}>${items ? tr("No product with that name.") : tr("No products yet. Create the first one or ask in a chat.")}</p></main><script type="module" src="/home.js"></script></body></html>`;
 }
 
 function personOf(user, url, language) {
@@ -735,7 +735,7 @@ async function connectRoute({ request, response, url, auth, keys }) {
 export function createViewerServer({ store, auth = null, live = createLive(), ai: givenAi = null, keys = createKeys({ store }), people = null, makeThumb = defaultThumb, takeShot = defaultShot, notice = null, alwaysBeta = false }) {
   const ai = notice ? null : givenAi;
   const single = new Book(store);
-  const invites = createInvites({ store });
+  const whatsNew = createWhatsNew({ store });
   const seen = new Map();
   const bookFor = productBooks(store);
   let multi = null;
@@ -779,19 +779,24 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
     rememberPerson(seen, user);
 
     if (request.method === "GET" && (path === "/app-v2" || path.startsWith("/app-v2/"))) return appV2Route(response, path);
+    if (request.method === "POST" && path === "/api/whats-new") {
+      if (user && !user.via) await whatsNew.seen(user.login);
+      return send(response, 204, "", "text/plain");
+    }
+    const showWhatsNew = async () => (alwaysBeta || wantsBeta(request)) && !notice && (user ? !user.via && (await whatsNew.pending(user.login).catch(() => false)) : true);
 
     if (!(await isMultiNow())) {
       if (request.method === "GET" && path === "/api/me") return send(response, 200, { auth: Boolean(auth), user, ai: Boolean(ai) });
       if (path.startsWith("/api/")) return apiRoute({ book: single, key: "", live, ai, auth, request, response, path, url, user, people, seen, makeThumb, takeShot });
-      if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage(request, "", notice, alwaysBeta), TYPES[".html"]);
+      if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage(request, "", { notice, alwaysBeta, whatsNew: await showWhatsNew() }), TYPES[".html"]);
       return send(response, 404, { error: "not found" });
     }
 
     if (request.method === "GET" && path === "/") {
       const beta = alwaysBeta || wantsBeta(request);
-      const invite = !beta && !notice && (user ? await invites.pending(user.login).catch(() => false) : true);
-      const page = productsPage(languageOf(request), await productSummaries(store), { beta: beta ? { active: live.peopleIn } : null, invite });
-      const ready = beta ? await pinnedPage(page) : page;
+      const language = languageOf(request);
+      const page = productsPage(language, await productSummaries(store), { beta: beta ? { active: live.peopleIn } : null });
+      const ready = beta ? await pinnedPage((await showWhatsNew()) ? withWhatsNew(page, language) : page) : page;
       return send(response, 200, notice ? withNotice(ready, notice) : ready, TYPES[".html"]);
     }
     if (request.method === "POST" && path === "/api/rpc") {
@@ -807,10 +812,6 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
           user,
         ),
       );
-    }
-    if (request.method === "POST" && path === "/api/beta-invite") {
-      if (user && !user.via) await invites.answered(user.login);
-      return send(response, 204, "", "text/plain");
     }
     if (request.method === "GET" && path === "/api/products") {
       return send(response, 200, await listProducts(store));
@@ -831,7 +832,7 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
     }
     if (request.method === "GET" && rest === "/api/me") return send(response, 200, { auth: Boolean(auth), user, ai: Boolean(ai) });
     if (rest.startsWith("/api/")) return apiRoute({ book, key: product, live, ai, auth, request, response, path: rest, url, user, people, seen, makeThumb, takeShot });
-    if (request.method === "GET" && rest === "/") return send(response, 200, await viewerPage(request, `/${product}`, notice, alwaysBeta), TYPES[".html"]);
+    if (request.method === "GET" && rest === "/") return send(response, 200, await viewerPage(request, `/${product}`, { notice, alwaysBeta, whatsNew: await showWhatsNew() }), TYPES[".html"]);
     if (request.method === "GET" && STATIC_FILES.has(rest.slice(1))) return staticRoute(response, rest.slice(1));
     return send(response, 404, { error: "not found" });
   }

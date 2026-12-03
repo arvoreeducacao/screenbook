@@ -59,7 +59,6 @@ document.querySelectorAll("[data-layout]").forEach(function (b) {
 search.addEventListener("input", render);
 
 document.addEventListener("keydown", function (e) {
-  if (invite && invite.open) return;
   if (e.key === "/" && document.activeElement !== search && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); search.focus(); }
   if (e.key === "Escape") { closePop(); document.body.classList.remove("side-open"); }
 });
@@ -76,29 +75,12 @@ document.getElementById("home-theme").addEventListener("click", function () {
   save("screenbook.theme", next);
 });
 
-function openBeta() {
+function openNewVersion() {
   var secure = location.protocol === "https:" ? "; secure" : "";
-  document.cookie = "screenbook_viewer=beta; path=/; max-age=31536000; samesite=lax" + secure;
+  document.cookie = "screenbook_viewer=; path=/; max-age=0; samesite=lax" + secure;
   location.reload();
 }
-document.getElementById("home-version").addEventListener("click", openBeta);
-
-var invite = document.getElementById("beta-invite");
-var INVITED = "screenbook.beta.invited";
-function showInvite() {
-  if (document.hidden || load(INVITED, "")) return;
-  document.removeEventListener("visibilitychange", showInvite);
-  invite.showModal();
-  invite.focus();
-  save(INVITED, "1");
-  fetch("/api/beta-invite", { method: "POST", keepalive: true }).catch(function () {});
-}
-if (invite) {
-  document.getElementById("invite-later").addEventListener("click", function () { invite.close(); });
-  document.getElementById("invite-try").addEventListener("click", openBeta);
-  document.addEventListener("visibilitychange", showInvite);
-  showInvite();
-}
+document.getElementById("home-version").addEventListener("click", openNewVersion);
 
 var pop = document.getElementById("home-pop");
 var nameInput = document.getElementById("home-new-name");

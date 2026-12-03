@@ -4,6 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STATIC_TYPES, withNotice } from "./host.js";
+import { withWhatsNew } from "./whats-new.js";
 
 export const BETA_DIR = fileURLToPath(new URL("../viewer-beta/", import.meta.url));
 export const BETA_PREFIX = "/_beta/";
@@ -15,9 +16,9 @@ const ASSET_REF = /(href|src)="\/([\w.-]+\.(?:js|css|svg))"/g;
 const RELATIVE_IMPORT = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])\.\/([\w.-]+\.js)\2/g;
 
 export function wantsBeta(request) {
-  return String(request.headers.cookie ?? "")
+  return !String(request.headers.cookie ?? "")
     .split(";")
-    .some((pair) => pair.trim() === `${VERSION_COOKIE}=beta`);
+    .some((pair) => pair.trim() === `${VERSION_COOKIE}=classic`);
 }
 
 let stamp = { at: 0, version: "" };
@@ -49,9 +50,9 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-export async function betaPage({ base, notice = null }) {
-  const html = await readFile(join(BETA_DIR, "index.html"), "utf8");
-  const page = await pinnedPage(html.replace("</head>", `  <meta name="screenbook-base" content="${escapeHtml(base)}">\n</head>`));
+export async function betaPage({ base, notice = null, whatsNew = null }) {
+  const html = (await readFile(join(BETA_DIR, "index.html"), "utf8")).replace("</head>", `  <meta name="screenbook-base" content="${escapeHtml(base)}">\n</head>`);
+  const page = await pinnedPage(whatsNew ? withWhatsNew(html, whatsNew) : html);
   return notice ? withNotice(page, notice) : page;
 }
 

@@ -32,7 +32,7 @@ test("a screen answers settle only after its page has loaded and its fonts are r
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { chromium } = await import("playwright-core");
   browser = await chromium.launch({ executablePath: chrome });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ extraHTTPHeaders: { Cookie: "screenbook_viewer=classic" } });
   const src = `http://127.0.0.1:${server.address().port}/api/screens/list/v1.html`;
   await page.setContent(`<script>
     window.answer = new Promise((resolve) => {
@@ -76,7 +76,7 @@ test("a screen measures its pieces only after its page has loaded, so a late ima
   const { chromium } = await import("playwright-core");
   const own = await chromium.launch({ executablePath: chrome });
   try {
-    const page = await own.newPage();
+    const page = await own.newPage({ extraHTTPHeaders: { Cookie: "screenbook_viewer=classic" } });
     const src = `http://127.0.0.1:${viewer.address().port}/api/screens/order/v1.html`;
     await page.setContent(`<script>
       window.answer = new Promise((resolve) => {

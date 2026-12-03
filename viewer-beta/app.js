@@ -4409,7 +4409,6 @@ $("#share-btn").addEventListener("click", async () => {
 });
 $("#scope-close").addEventListener("click", () => focusOn(null));
 $("#file-menu").addEventListener("click", (event) => {
-  const others = tabs.products().filter((entry) => entry.id !== tabs.product);
   openMenu({
     menu: $("#frame-menu"),
     close: closeFrameMenu,
@@ -4418,7 +4417,6 @@ $("#file-menu").addEventListener("click", (event) => {
     entries: [
       { label: t("Actions…"), keys: "Mod+K", run: () => palette.open() },
       null,
-      ...others.map((entry) => ({ label: t("Open {name}", { name: entry.name }), run: () => tabs.switchProduct(entry.id) })),
       { label: t("All products"), run: () => (location.href = "/") },
       ...(shared ? [] : [{ label: t("Rename page"), run: () => tabs.renameCurrent() }]),
       null,
