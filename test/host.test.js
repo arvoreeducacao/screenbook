@@ -67,3 +67,16 @@ test("the hosted files are only the viewers' own", async () => {
   assert.equal(await fileForHost("../package.json"), null);
 });
 
+
+test("another app tells the viewer what the person may do, and the viewer page keeps only what it knows", async () => {
+  const commenter = (await viewerForHost({ ...hosted, capabilities: ["comment"] })).html;
+  assert.match(commenter, /<meta name="screenbook-capabilities" content="comment">/);
+  const editor = (await viewerForHost({ ...hosted, capabilities: ["edit", "comment", "edit", '"><script>'] })).html;
+  assert.match(editor, /<meta name="screenbook-capabilities" content="edit comment">/);
+  assert.doesNotMatch(editor, /<script>"/);
+  const viewer = (await viewerForHost({ ...hosted, capabilities: [] })).html;
+  assert.match(viewer, /<meta name="screenbook-capabilities" content="">/);
+  const classic = (await viewerForHost({ ...hosted, cookie: "screenbook_viewer=classic", capabilities: ["comment"] })).html;
+  assert.match(classic, /<meta name="screenbook-capabilities" content="comment">/);
+  assert.doesNotMatch((await viewerForHost(hosted)).html, /screenbook-capabilities/);
+});

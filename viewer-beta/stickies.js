@@ -20,7 +20,7 @@ export function stickyAnchor(point, sections) {
   return section ? { section: section.id, x: point.x - section.box.left, y: point.y - section.box.top } : { section: null, x: point.x, y: point.y };
 }
 
-export function createStickies({ state, world, viewport, tabs, base, post, ensureName, refresh, toast, readOnly, setTool, menu, closeMenu }) {
+export function createStickies({ state, world, viewport, tabs, base, post, ensureName, refresh, toast, readOnly, canChange = () => true, setTool, menu, closeMenu }) {
   let editing = null;
   let dragging = null;
   let pressed = null;
@@ -55,7 +55,7 @@ export function createStickies({ state, world, viewport, tabs, base, post, ensur
     node.style.width = `${WIDTH}px`;
     const text = sticky.text.trim() ? escapeHtml(sticky.text) : `<span class="sticky-empty">${escapeHtml(t("Empty note"))}</span>`;
     node.innerHTML = `<div class="sticky-text">${text}</div><div class="sticky-by">${escapeHtml(sticky.editedBy ?? sticky.by ?? "")}</div>`;
-    if (readOnly()) return node;
+    if (readOnly() || !canChange(sticky)) return node;
     node.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || editing === sticky.id) return;
       event.stopPropagation();
