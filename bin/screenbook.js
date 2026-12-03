@@ -64,8 +64,7 @@ if (command === "install") {
   process.exit(0);
 }
 
-const movedTo = command === "serve" ? process.env.SCREENBOOK_MOVED_TO?.trim() || "" : "";
-const store = movedTo ? null : await openStore(values.store);
+const store = await openStore(values.store);
 
 if (command === "login") {
   if (store.kind !== "remote") throw new Error("login is for a screenbook server: pass --store https://your-screenbook");
@@ -96,11 +95,6 @@ if (command === "init") {
       ),
   });
   process.exit(found.length ? 0 : 2);
-} else if (command === "serve" && movedTo) {
-  const { createMovedServer } = await import("../src/moved.js");
-  createMovedServer({ to: movedTo }).listen(Number(values.port), values.host, () => {
-    process.stdout.write(`screenbook on http://${values.host}:${values.port} · every address moves to ${movedTo}\n`);
-  });
 } else if (command === "serve") {
   const { createViewerServer } = await import("../src/server.js");
   const { authFromEnvironment, createAuth } = await import("../src/auth.js");
