@@ -65,6 +65,7 @@ export async function viewerForHost({ cookie = "", base, assets, home, head = ""
   const html = page
     .replace(EXTERNAL_FONTS, "")
     .replace(HOME_LINK, (whole, link) => `${link} href="${escapeHtml(home)}" target="_top"`)
+    .replace('<body class="v2">', '<body class="v2 hosted">')
     .replace("</head>", () => `${meta}</head>`);
   return { html, beta };
 }

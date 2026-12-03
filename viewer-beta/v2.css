@@ -572,3 +572,5 @@ body.v2 .note .draft .note-field { border-radius: 0; background: none; }
 body.v2 .note .draft .note-field textarea { min-height: 68px; }
 body.v2 .note .draft .note-actions { padding: 0; gap: 4px; flex-wrap: wrap; }
 body.v2 .note .note-field textarea::placeholder { color: var(--ink-2); opacity: 1; }
+body.v2.hosted { --bar: 0px; }
+body.v2.hosted .topbar { display: none; }

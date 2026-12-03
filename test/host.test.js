@@ -46,6 +46,7 @@ test("another app serves the current viewer by default, under its own path, with
   assert.match(html, /<meta name="screenbook-base" content="\/api\/files\/abc\/viewer">/);
   assert.match(html, /<a class="tb-home" href="\/drive" target="_top"/);
   assert.match(html, /<meta name="screenbook-products" content="off">/);
+  assert.match(html, /<body class="v2 hosted">/);
   assert.match(html, /<script src="\/extra\.js"><\/script>\n<\/head>/);
   assert.doesNotMatch(html, /fonts\.googleapis\.com/);
 });
@@ -56,6 +57,7 @@ test("another app serves the classic viewer to someone who chose it", async () =
   assert.match(html, /src="\/screens-viewer\/app\.js"/);
   assert.match(html, /<a class="sb-home" href="\/drive" target="_top"/);
   assert.doesNotMatch(html, /_beta/);
+  assert.doesNotMatch(html, /hosted/);
 });
 
 test("the hosted files are only the viewers' own", async () => {
