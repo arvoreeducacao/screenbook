@@ -39,10 +39,7 @@ function pageOfSubject(pages, names, subject) {
   return sharing?.page ?? screenPages.find((page) => subjectOf(page.name) === subject) ?? null;
 }
 
-export function pagesWithNewSection(project, section) {
-  const others = (project.sections ?? []).filter((entry) => entry.id !== section.id);
-  const pages = pagesOf({ ...project, sections: others });
-  const names = new Map(others.map((entry) => [entry.id, entry.name ?? entry.id]));
+function placeSection(pages, names, section) {
   const title = subjectTitle(section.name) || section.name || section.id;
   const screenPages = pages.filter((page) => !isBoard(page));
   const home = homePage(pages);
@@ -60,7 +57,20 @@ export function pagesWithNewSection(project, section) {
     pages.splice(pages.findLastIndex((page) => !isBoard(page)) + 1, 0, target);
   }
   target.sections.push(section.id);
+  names.set(section.id, section.name ?? section.id);
+}
+
+export function pagesWithNewSections(project, added) {
+  const addedIds = new Set(added.map((section) => section.id));
+  const others = (project.sections ?? []).filter((entry) => !addedIds.has(entry.id));
+  const pages = pagesOf({ ...project, sections: others });
+  const names = new Map(others.map((entry) => [entry.id, entry.name ?? entry.id]));
+  for (const section of added) placeSection(pages, names, section);
   return pages;
+}
+
+export function pagesWithNewSection(project, section) {
+  return pagesWithNewSections(project, [section]);
 }
 
 export function mentionsIn(text) {
@@ -888,7 +898,7 @@ export class Book {
       const first = project.sections.findIndex((section) => listed.includes(section));
       const slot = project.sections.slice(0, first).filter((section) => !listed.includes(section)).length;
       project.sections = [...rest.slice(0, slot), ...listed, ...rest.slice(slot)];
-      for (const section of created) project.pages = storedPages(pagesWithNewSection(project, section));
+      if (created.length) project.pages = storedPages(pagesWithNewSections(project, created));
       await this.writeJson("project.json", project);
       return { sections: project.sections.map((section) => ({ id: section.id, name: section.name, screens: section.screens })) };
     });

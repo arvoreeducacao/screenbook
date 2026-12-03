@@ -62,6 +62,18 @@ test("a section made by arranging the canvas also gets the page of its subject",
   assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["orders-list", "orders-detail"]], ["billing", ["billing-invoices"]]]);
 });
 
+test("several new sections of one subject made in one arrange share a new page", async () => {
+  const book = await bookWithSections(["Orders · list", "Orders · detail"]);
+  await book.arrange({
+    sections: [
+      { name: "Billing · invoices", screens: ["screen-Orders · list"] },
+      { name: "Billing · receipts", screens: ["screen-Orders · detail"] },
+      { name: "Billing · refunds", screens: [] },
+    ],
+  });
+  assert.deepEqual(shape(pagesOf(await book.project())), [["telas", ["orders-list", "orders-detail"]], ["billing", ["billing-invoices", "billing-receipts", "billing-refunds"]]]);
+});
+
 test("deleting a page hands its sections to the page before it", async () => {
   const book = await bookWithSections(["Area · a", "Area · b"]);
   await book.createPage({ name: "Two" });
