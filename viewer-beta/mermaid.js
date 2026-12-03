@@ -1,7 +1,7 @@
 export const MAX_DIAGRAM_NODES = 300;
 export const MAX_DIAGRAM_EDGES = 600;
 export const DIAGRAM_SUPPORT =
-  'Mermaid flowcharts only: start with "flowchart TD" or "graph LR" (TD, TB, LR, RL, BT); nodes A[box], A(rounded), A([rounded]), A((circle)), A{decision}, A[(database)], A[/input/], A{{hexagon}}; edges -->, ---, -.->, ==> with |label| or -- label -->; subgraph title ... end; %% comments';
+  'Mermaid flowcharts only: start with "flowchart TD" or "graph LR" (TD, TB, LR, RL, BT); nodes A[box], A(rounded), A([rounded]), A((circle)), A{decision}, A[(database)], A[/input/], A[/trapezoid\\], A[[subroutine]], A>flag], A{{hexagon}}; edges -->, ---, -.->, ==> with |label| or -- label -->; subgraph title ... end; %% comments';
 
 const DIRECTIONS = { TB: "down", TD: "down", BT: "up", LR: "right", RL: "left" };
 const HEADER = /^(flowchart|graph)(?:\s+([A-Za-z]{2}))?\s*$/i;
@@ -14,14 +14,14 @@ const OPENERS = [
   { open: "([", close: ["])"], shape: "rounded" },
   { open: "[(", close: [")]"], shape: "cylinder" },
   { open: "((", close: ["))"], shape: "ellipse" },
-  { open: "[[", close: ["]]"], shape: "rect" },
-  { open: "[/", close: ["/]", "\\]"], shape: "parallelogram" },
+  { open: "[[", close: ["]]"], shape: "process" },
+  { open: "[/", close: ["/]", "\\]"], shape: "parallelogram", closing: { "\\]": "trapezoid" } },
   { open: "[\\", close: ["\\]", "/]"], shape: "parallelogram" },
   { open: "{{", close: ["}}"], shape: "hexagon" },
   { open: "[", close: ["]"], shape: "rect" },
   { open: "(", close: [")"], shape: "rounded" },
   { open: "{", close: ["}"], shape: "diamond" },
-  { open: ">", close: ["]"], shape: "rect" },
+  { open: ">", close: ["]"], shape: "chevron" },
 ];
 const TIP = "(?:>|[xo](?=[\\s|]|$))?";
 const EDGES = [
@@ -147,6 +147,7 @@ function readChain(entry, graph) {
         const closer = opener.close.find((candidate) => text.startsWith(candidate, pos));
         if (!closer) fail(`the shape of ${id} is not closed with ${opener.close[0]}`);
         pos += closer.length;
+        shape = opener.closing?.[closer];
       } else {
         const ends = opener.close
           .map((candidate) => [text.indexOf(candidate, pos), candidate])
@@ -155,9 +156,10 @@ function readChain(entry, graph) {
         if (!ends.length) fail(`the shape of ${id} is not closed with ${opener.close[0]}`);
         raw = text.slice(pos, ends[0][0]);
         pos = ends[0][0] + ends[0][1].length;
+        shape = opener.closing?.[ends[0][1]];
       }
       label = cleanLabel(raw);
-      shape = opener.shape;
+      shape ??= opener.shape;
     }
     CLASS_SUFFIX.lastIndex = pos;
     if (CLASS_SUFFIX.exec(text)) pos = CLASS_SUFFIX.lastIndex;
@@ -260,7 +262,9 @@ function nodeSize(label, shape) {
     w = Math.round(w * 1.25);
     h = Math.round(h * 1.2);
   } else if (shape === "hexagon") w += 40;
-  else if (shape === "parallelogram") w += 50;
+  else if (shape === "parallelogram" || shape === "trapezoid") w += 50;
+  else if (shape === "chevron") w += 40;
+  else if (shape === "process") w += 24;
   else if (shape === "cylinder") h += 28;
   else if (shape === "rounded") w += 16;
   return [w, h];

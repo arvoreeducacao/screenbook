@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { localStore } from "../src/store/local.js";
-import { singleWriter } from "../src/store/single-writer.js";
-import { Book } from "../src/book.js";
-import { MAX_DIAGRAM_NODES, edgeSides, layoutMermaid, parseMermaid } from "../viewer/mermaid.js";
-import { expandOps } from "../viewer/board-model.js";
+import { localStore } from "../../src/store/local.js";
+import { singleWriter } from "../../src/store/single-writer.js";
+import { Book } from "../../src/book.js";
+import { MAX_DIAGRAM_NODES, edgeSides, layoutMermaid, parseMermaid } from "../../viewer-beta/mermaid.js";
+import { expandOps } from "../../viewer-beta/board-model.js";
 
 const LOGIN = `flowchart TD
   %% the sign in flow
@@ -72,7 +72,7 @@ test("every node shape and edge form is read", () => {
     style i fill:#0f0
   `);
   const shape = Object.fromEntries(graph.nodes.map((node) => [node.id, node.shape]));
-  assert.deepEqual(shape, { a: "ellipse", b: "rect", c: "ellipse", d: "rect", e: "rect", f: "parallelogram", g: "rect", h: "rect", i: "rect" });
+  assert.deepEqual(shape, { a: "ellipse", b: "process", c: "ellipse", d: "rect", e: "chevron", f: "parallelogram", g: "rect", h: "rect", i: "rect" });
   assert.equal(graph.nodes.find((node) => node.id === "d").label, "Label with [brackets]\nand a line");
   const edge = (from, to) => graph.edges.find((entry) => entry.from === from && entry.to === to);
   assert.deepEqual([edge("a", "b").end, edge("a", "b").start], ["none", "none"]);

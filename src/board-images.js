@@ -5,7 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { resolve as resolvePath } from "node:path";
-import { IMAGE_TYPES, imageExtensionOf } from "../viewer/attachments.js";
+import { IMAGE_TYPES, imageExtensionOf } from "../viewer-beta/attachments.js";
 
 export const BOARD_IMAGE_BYTES = 8_000_000;
 export const BOARD_IMAGES_PER_CALL_BYTES = 24_000_000;

@@ -104,15 +104,18 @@ if (command === "init") {
   const canRead = process.env.SCREENBOOK_ACCESS_REPO ? repoAccess({ repo: process.env.SCREENBOOK_ACCESS_REPO }) : store.canRead?.bind(store);
   const people = process.env.SCREENBOOK_ACCESS_REPO ? repoPeople({ repo: process.env.SCREENBOOK_ACCESS_REPO }) : null;
   const auth = settings ? createAuth({ ...settings, canRead }) : null;
-  const written = store.kind === "github" ? store : singleWriter(store);
+  const notice = process.env.SCREENBOOK_READ_ONLY?.trim() || null;
+  const { frozenStore } = await import("../src/store/frozen.js");
+  const single = store.kind === "github" ? store : singleWriter(store);
+  const written = notice ? frozenStore(single, notice) : single;
   const local = ["127.0.0.1", "localhost", "::1"].includes(values.host);
   const { createAi } = await import("../src/ai/index.js");
-  const ai = (auth || local) && process.env.SCREENBOOK_AI !== "off"
+  const ai = !notice && (auth || local) && process.env.SCREENBOOK_AI !== "off"
     ? createAi({ store: written, secret: process.env.SCREENBOOK_SESSION_SECRET, origin: () => `http://127.0.0.1:${server.address().port}` })
     : null;
-  const server = createViewerServer({ store: written, auth, ai, people });
+  const server = createViewerServer({ store: written, auth, ai, people, notice });
   server.listen(Number(values.port), values.host, () => {
-    process.stdout.write(`screenbook on http://${values.host}:${values.port} · ${store.describe()}${auth ? " · GitHub login" : ""}\n`);
+    process.stdout.write(`screenbook on http://${values.host}:${values.port} · ${store.describe()}${auth ? " · GitHub login" : ""}${notice ? " · read only" : ""}\n`);
   });
 } else {
   process.stderr.write(USAGE);

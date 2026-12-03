@@ -1,13 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { showsVersion } from "../viewer/proposal.js";
-import { isAnnotation, splitAnnotations } from "../viewer/annotations.js";
-import { arrange, baseOf } from "../viewer/arrange.js";
-import { homePage, isBoard, pagesOf } from "../viewer/pages.js";
-import { translate } from "../viewer/i18n.js";
-import { IMAGE_FILE, emptyBoard, expandOps, nearFilter, summarize } from "../viewer/board-model.js";
+import { showsVersion } from "../viewer-beta/proposal.js";
+import { isAnnotation, splitAnnotations } from "../viewer-beta/annotations.js";
+import { arrange, baseOf } from "../viewer-beta/arrange.js";
+import { homePage, isBoard, pagesOf } from "../viewer-beta/pages.js";
+import { translate } from "../viewer-beta/i18n.js";
+import { IMAGE_FILE, emptyBoard, expandOps, nearFilter, summarize } from "../viewer-beta/board-model.js";
 import { BOARD_IMAGES_PER_CALL_BYTES, checkedImage, fittedSize, imageBytesOf } from "./board-images.js";
-import { SHOT_SCALE, shotStampOf } from "../viewer/shot.js";
-import { ATTACHMENT_FILE, IMAGES_PER_COMMENT, IMAGE_BYTES, IMAGE_TYPES, attachmentPath, imageExtensionOf } from "../viewer/attachments.js";
+import { SHOT_SCALE, shotStampOf } from "../viewer-beta/shot.js";
+import { ATTACHMENT_FILE, IMAGES_PER_COMMENT, IMAGE_BYTES, IMAGE_TYPES, attachmentPath, imageExtensionOf } from "../viewer-beta/attachments.js";
 
 function pngWidth(png) {
   if (!png || png.length < 24 || png.toString("latin1", 12, 16) !== "IHDR") return null;
@@ -142,6 +142,17 @@ function wordsOf(text) {
 export class Book {
   constructor(store) {
     this.store = store;
+    this.running = new Map();
+  }
+
+  once(key, work) {
+    const running = this.running.get(key);
+    if (running) return running;
+    const run = work().finally(() => {
+      if (this.running.get(key) === run) this.running.delete(key);
+    });
+    this.running.set(key, run);
+    return run;
   }
 
   saving(message, work) {
@@ -272,9 +283,9 @@ export class Book {
     return { page: found.id, name: found.name, ...board };
   }
 
-  async boardSummary({ page, section, near } = {}) {
+  async boardSummary({ page, section, near, where, ids } = {}) {
     const board = await this.board(page);
-    return { page: board.page, name: board.name, ...summarize(nearFilter(board, { section, near })) };
+    return { page: board.page, name: board.name, ...summarize(nearFilter(board, { section, near, where, ids }), { all: board.items }) };
   }
 
   async storeBoardImages(page, ops) {
@@ -317,11 +328,11 @@ export class Book {
       const path = `boards/${found.id}.json`;
       const board = await this.readJson(path, emptyBoard());
       const prepared = await this.storeBoardImages(found.id, ops);
-      const { items, ops: applied, refs } = expandOps(board, prepared, { by });
-      if (!applied.length) return { page: found.id, rev: board.rev, ops: [], refs };
+      const { items, ops: applied, refs, copies } = expandOps(board, prepared, { by });
+      if (!applied.length) return { page: found.id, rev: board.rev, ops: [], refs, copies };
       const saved = { rev: board.rev + 1, items };
       await this.store.write(path, `${JSON.stringify(saved)}\n`);
-      return { page: found.id, rev: saved.rev, ops: applied, refs };
+      return { page: found.id, rev: saved.rev, ops: applied, refs, copies };
     });
   }
 
@@ -1455,7 +1466,11 @@ export class Book {
     return meta;
   }
 
-  async sharedOverview(share) {
+  sharedOverview(share) {
+    return this.once(`shared-overview:${share.token}`, () => this.buildSharedOverview(share));
+  }
+
+  async buildSharedOverview(share) {
     const [project, screens, flows, notes] = await Promise.all([this.project(), this.screens(), this.flows(), this.allComments()]);
     const ids = new Set(Object.keys(share.record.screens));
     const visible = screens
@@ -1635,7 +1650,11 @@ export class Book {
     return (await Promise.all(paths.map((path) => this.readJson(path)))).filter(Boolean);
   }
 
-  async overview(handle) {
+  overview(handle) {
+    return this.once(`overview:${String(handle ?? "").toLowerCase()}`, () => this.buildOverview(handle));
+  }
+
+  async buildOverview(handle) {
     const [project, screens, proposals, flows, waiting, notes, parts, shares, stickies] = await Promise.all([
       this.project(),
       this.screens(),

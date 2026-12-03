@@ -19,6 +19,7 @@ body.home { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: 
 .home-nav-item.on svg { color: var(--ink); }
 .home-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .home-side-fill { flex: 1; }
+.home-rule { width: auto; height: 1px; margin: 6px 8px; border: 0; background: var(--line); }
 
 .home-main { display: flex; flex-direction: column; min-width: 0; overflow-y: auto; }
 .home-head { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -80,4 +81,50 @@ body.home { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: 
   .home-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px 12px; padding: 16px; }
   .home-grid.list { padding: 8px 8px 16px; }
   .card-text span { white-space: normal; }
+}
+
+.invite { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border-radius: 13px; overflow: hidden auto; font-size: 12px; }
+.invite:focus { outline: none; }
+.invite-art { display: block; width: 100%; height: 190px; }
+.invite-body { padding: 20px 24px 0; }
+.invite h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; line-height: 24px; }
+.invite { --pink: #FF5FA2; --pink-soft: #FFE6F1; --on-pink: #0B0B0C; }
+:root[data-theme="dark"] .invite { --pink-soft: rgba(255, 95, 162, 0.16); }
+.invite h2 em { padding: 1px 8px; border-radius: 999px; background: var(--pink); color: var(--on-pink); font: 600 11px/16px var(--font); font-style: normal; letter-spacing: 0.01em; }
+.invite p { margin: 0; }
+.invite-body > p { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.invite ul { display: grid; gap: 14px; margin: 18px 0 0; padding: 0; list-style: none; }
+.invite li { display: flex; gap: 12px; }
+.invite li svg { flex: none; margin-top: 1px; color: var(--ink-2); }
+.invite li div { display: flex; flex-direction: column; min-width: 0; }
+.invite li b { font-size: 13px; line-height: 18px; font-weight: 600; }
+.invite li span { font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.invite-foot { display: flex; align-items: center; gap: 16px; padding: 20px 24px 24px; }
+.invite-foot p { flex: 1; font-size: 11px; line-height: 16px; color: var(--ink-2); }
+.invite-actions { display: flex; flex: none; gap: 8px; }
+.invite-actions .btn { height: 32px; padding: 0 12px; }
+.invite-actions .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.iv-back { fill: var(--pink-soft); }
+.iv-window { fill: var(--surface); stroke: var(--line); }
+.iv-tab, .iv-on { fill: var(--sunk); }
+.iv-line { stroke: var(--line); fill: none; }
+.iv-text { fill: var(--ink-2); }
+.iv-dim { fill: var(--line-strong); }
+.iv-accent { fill: var(--accent); }
+.iv-on-accent { fill: #fff; }
+.iv-live { fill: var(--live); }
+.iv-canvas { fill: var(--paper); }
+.iv-section { fill: var(--surface); stroke: var(--line); }
+.iv-screen { fill: var(--surface); stroke: var(--line-strong); }
+.iv-soft { fill: var(--sunk); }
+.iv-art-a { fill: #9BD7B5; }
+.iv-art-b { fill: #A9CDF7; }
+.iv-art-c { fill: #F6CF8B; }
+.iv-picked { fill: none; stroke: var(--accent); stroke-width: 2; }
+@media (max-width: 760px) {
+  .invite-art { height: 140px; }
+  .invite-body { padding: 16px 16px 0; }
+  .invite-foot { flex-direction: column; align-items: stretch; gap: 12px; padding: 16px; }
+  .invite-actions { flex-direction: column-reverse; }
+  .invite-actions .btn { height: 44px; font-size: 14px; }
 }

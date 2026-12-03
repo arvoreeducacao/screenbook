@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { localStore } from "../src/store/local.js";
-import { singleWriter } from "../src/store/single-writer.js";
-import { Book } from "../src/book.js";
-import { buildTools } from "../src/mcp.js";
-import { createViewerServer } from "../src/server.js";
-import { BOARD_IMAGE_BYTES, fittedSize, imageSize, isPublicAddress, readImageSource } from "../src/board-images.js";
-import { cleanItem, cleanSet, expandOps, summarize } from "../viewer/board-model.js";
+import { localStore } from "../../src/store/local.js";
+import { singleWriter } from "../../src/store/single-writer.js";
+import { Book } from "../../src/book.js";
+import { buildTools } from "../../src/mcp.js";
+import { createViewerServer } from "../../src/server.js";
+import { BOARD_IMAGE_BYTES, fittedSize, imageSize, isPublicAddress, readImageSource } from "../../src/board-images.js";
+import { cleanItem, cleanSet, expandOps, summarize, tableRowHeights } from "../../viewer-beta/board-model.js";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -53,6 +53,7 @@ test("new shapes, connector styles and text styles are kept, and bad values fall
     { op: "add", ref: "wire", item: { type: "connector", from: { id: "db", side: "e" }, to: { id: "odd", side: "top" }, style: "elbow", dash: "dashed", start: "arrow", end: "none" } },
     { op: "add", ref: "fallback", item: { type: "connector", from: "db", to: "odd", style: "zigzag", dash: "dotted", start: "both" } },
     { op: "connect", ref: "linked", from: "db", to: "note", style: "curved", dash: "dashed" },
+    { op: "connect", ref: "pinned", from: { id: "note", side: "s" }, to: { id: "plain", side: "n" }, style: "elbow" },
   ]);
   const db = items[refs.db];
   assert.deepEqual([db.shape, db.size, db.bold, db.align, db.locked], ["cylinder", 22, true, "left", true]);
@@ -66,6 +67,7 @@ test("new shapes, connector styles and text styles are kept, and bad values fall
   const fallback = items[refs.fallback];
   assert.deepEqual([fallback.style, fallback.dash, fallback.start, fallback.end], ["straight", "solid", "none", "arrow"]);
   assert.deepEqual([items[refs.linked].style, items[refs.linked].dash], ["curved", "dashed"]);
+  assert.deepEqual([items[refs.pinned].from, items[refs.pinned].to], [{ id: refs.note, side: "s" }, { id: refs.plain, side: "n" }]);
   assert.deepEqual(cleanSet(db, { locked: false, align: "justify", shape: "star" }), { locked: false, align: "center", shape: "star" });
   assert.deepEqual(cleanSet(wire, { from: { id: "x", side: "w" }, style: "curved" }), { from: { id: "x", side: "w" }, style: "curved" });
 });
@@ -81,7 +83,7 @@ test("a table keeps its rows inside 30 by 12, pads short rows and sizes itself f
   assert.deepEqual(ragged.rows.slice(0, 3), [["Who", "Pain", "Quote"], ["Ana", "3", ""], ["loose", "", ""]]);
   assert.equal(ragged.rows[3][1].length, 500);
   assert.equal(ragged.rows[3][0], "");
-  assert.deepEqual([ragged.header, ragged.widths, ragged.w, ragged.h, ragged.color, ragged.size, ragged.bold], [false, [100, 200, 160], 460, 160, "teal", 12, true]);
+  assert.deepEqual([ragged.header, ragged.widths, ragged.w, ragged.h, ragged.color, ragged.size, ragged.bold], [false, [100, 200, 160], 460, 444, "teal", 12, true]);
   const empty = cleanItem({ type: "table" }, "t3");
   assert.deepEqual(empty.rows, [["", "", ""], ["", "", ""], ["", "", ""]]);
   assert.deepEqual(cleanSet(ragged, { rows: "nope" }).rows, [[""]]);
@@ -171,7 +173,7 @@ test("the image route serves only stored pictures, as images that cannot run", a
   await book.createPage({ name: "Research", kind: "board" });
   const made = await book.applyBoard({ page: "research", ops: [{ op: "add", ref: "pic", item: { type: "image", image: png(4, 4) } }] });
   const file = made.ops[0].item.src;
-  const server = createViewerServer({ store: localStore(dir) });
+  const server = createViewerServer({ alwaysBeta: true, store: localStore(dir) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -184,7 +186,7 @@ test("the image route serves only stored pictures, as images that cannot run", a
   for (const path of [`/api/boards/research/images/nope.png`, `/api/boards/research/images/a.svg`, `/api/boards/research/images/..%2Fresearch.json`, `/api/boards/other/images/${file}`]) {
     assert.equal((await fetch(`${base}${path}`)).status, 404, path);
   }
-  assert.equal((await fetch(`${base}/mermaid.js`)).status, 200);
+  assert.equal((await fetch(`${base}/_beta/mermaid.js`)).status, 200);
 });
 
 test("an image source is a file path, base64 or an https URL on a public address", async () => {
@@ -247,4 +249,24 @@ test("write_board takes an image path, keeps only the stored file and read_board
   assert.match(tools.write_board.description, /diagram/);
   assert.match(tools.write_board.description, /locked/);
   assert.match(tools.read_board.description, /tables, images, links/);
+});
+
+test("a text without a width grows with its longest line, and an empty one keeps the default", () => {
+  const { items, refs } = expandOps({ rev: 0, items: {} }, [
+    { op: "add", ref: "title", item: { type: "text", text: "Discovery: how the team reviews screens", size: 40, x: 0, y: 0 } },
+    { op: "add", ref: "blank", item: { type: "text", x: 0, y: 100 } },
+    { op: "add", ref: "fixed", item: { type: "text", text: "Fixed width", w: 300, x: 0, y: 200 } },
+  ]);
+  assert.ok(items[refs.title].w > 800);
+  assert.equal(items[refs.blank].w, 240);
+  assert.equal(items[refs.fixed].w, 300);
+});
+
+test("a table row grows with the longest text in it, so a wrapped cell is never cut", () => {
+  const rows = [["Short", "Short"], ["A cell with enough words to wrap into three lines or more", "Short"]];
+  const [first, second] = tableRowHeights(rows, [160, 160]);
+  assert.equal(first, 40);
+  assert.ok(second > 60);
+  const { items, refs } = expandOps({ rev: 0, items: {} }, [{ op: "add", ref: "grid", item: { type: "table", rows, x: 0, y: 0 } }]);
+  assert.equal(items[refs.grid].h, first + second);
 });

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Screenbook</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/devmode.css">
+  <link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="/edit.css">
+  <link rel="stylesheet" href="/board.css">
+  <link rel="stylesheet" href="/v2.css">
+</head>
+<body class="v2">
+  <div id="viewport"><div id="world"></div><svg id="edges"></svg></div>
+
+  <header class="topbar tabstrip" id="topbar">
+    <a class="tb-home" href="/" title="All products" aria-label="All products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/></svg></a>
+    <nav class="fl tabbar" id="tabbar" hidden></nav>
+    <div class="tb-fill"></div>
+  </header>
+
+  <aside class="fl sidebar" id="sidebar">
+    <div class="sb-head">
+      <img class="mark" src="/logo.svg" alt="" width="20" height="20">
+      <button type="button" class="sb-file" id="file-menu" title="Product menu" aria-haspopup="menu"><span class="proj" id="project-name">Screenbook</span><svg class="sb-file-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+      <span class="grow"></span>
+      <button class="icon-btn sb-toggle" id="sidebar-toggle" title="Minimize the interface (Ctrl+\)" aria-label="Show or minimize the panels" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg></button>
+      <button type="button" id="shortcuts-open" hidden>?</button>
+      <button type="button" id="theme" hidden></button>
+    </div>
+    <nav class="left-tabs" id="left-tabs" role="tablist" aria-label="Panel">
+      <button type="button" role="tab" data-tab="file" aria-selected="true">Canvas</button>
+      <button type="button" role="tab" data-tab="review" aria-selected="false">Review<b class="badge" id="review-badge" hidden></b></button>
+      <button type="button" role="tab" data-tab="components" aria-selected="false">Components</button>
+    </nav>
+    <div class="sb-body" id="sidebar-body">
+      <section class="sb-pane canvas-pane" data-pane="file">
+        <div class="pages-pane" id="pages-sec">
+          <div class="pane-title">Pages<span class="grow"></span><button type="button" class="icon-btn sm" id="page-add" title="New page" aria-label="New page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+          <nav class="page-list" id="page-list" aria-label="Pages"></nav>
+        </div>
+        <div class="layers-pane" id="layers-group">
+          <div class="pane-title">Layers<span class="count" id="layers-count"></span></div>
+          <div class="find">
+            <label class="ly-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="layer-search" type="search" autocomplete="off" placeholder="Search screens" aria-label="Search screens"></label>
+            <button type="button" class="icon-btn filter-btn" id="filter-btn" aria-haspopup="dialog" aria-expanded="false" title="Filter screens" aria-label="Filter screens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg><i class="filter-on" id="filter-on" hidden></i></button>
+          </div>
+          <div class="chips" id="chips" hidden></div>
+          <div class="pop" id="filter-pop" role="dialog" aria-label="Filter screens" hidden>
+            <fieldset><legend>Status</legend>
+              <div class="seg ly-status" id="status-filter" role="radiogroup" aria-label="Filter screens by status">
+                <button type="button" data-status="all" class="on" role="radio" aria-checked="true">All</button>
+                <button type="button" data-status="live" role="radio" aria-checked="false"><i class="dot live" aria-hidden="true"></i>Production</button>
+                <button type="button" data-status="prop" role="radio" aria-checked="false"><i class="dot prop" aria-hidden="true"></i>Proposal</button>
+              </div>
+            </fieldset>
+            <fieldset><legend>Device</legend>
+              <div class="seg device-filter" id="device-filter" role="radiogroup" aria-label="Show screens">
+                <button data-device="all" class="on" role="radio" aria-checked="true" title="All screens">All</button>
+                <button data-device="desktop" role="radio" aria-checked="false" title="Desktop screens only">Desktop</button>
+                <button data-device="mobile" role="radio" aria-checked="false" title="Phone screens only">Phone</button>
+              </div>
+            </fieldset>
+          </div>
+          <nav id="section-list" class="layers"></nav>
+        </div>
+      </section>
+      <section class="sb-pane review-pane" data-pane="review" hidden>
+        <div class="rv-focus" id="scope-line">
+          <button type="button" class="back" id="scope-close" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg><span>Back to the proposals</span></button>
+          <div class="rv-current" id="view-switch"><span class="sb-scope-dot" aria-hidden="true"></span><b class="sb-scope-name" id="scope-name">Production screens</b><span class="sb-view-count" id="proposals-count" hidden></span></div>
+          <div class="seg scope-filter" id="scope-filter" role="radiogroup" aria-label="Show screens" hidden>
+            <button data-scope="proposal" class="on" role="radio" aria-checked="true">Proposal only</button>
+            <button data-scope="all" role="radio" aria-checked="false">Everything</button>
+          </div>
+        </div>
+        <nav class="rv-check" id="review-check" aria-label="Screens of the proposal" hidden></nav>
+        <div class="rv-lists" id="view-menu" aria-label="Open proposals">
+          <button type="button" class="vm-item" id="view-official"><i class="dot live" aria-hidden="true"></i><span class="vm-name">Production screens</span></button>
+          <div class="group-title"><span>Open proposals</span><b class="count" id="proposals-total"></b></div>
+          <nav class="inbox" id="proposal-list"></nav>
+          <button type="button" class="vm-item vm-all" id="all-proposals" hidden><i class="dot prop" aria-hidden="true"></i><span class="vm-name">All open proposals together</span></button>
+          <div class="sb-group" id="archived-group" hidden>
+            <button class="group-title fold-title" id="archived-toggle" aria-expanded="false" aria-controls="archived-list"><svg class="fold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span id="archived-title">Archived</span></button>
+            <nav class="inbox" id="archived-list" hidden></nav>
+          </div>
+        </div>
+      </section>
+      <section class="sb-pane" data-pane="components" hidden>
+        <div class="sb-group" id="components-group"></div>
+      </section>
+    </div>
+  </aside>
+
+  <aside class="rightpanel" id="rightpanel" aria-label="Properties">
+    <div class="rp-head">
+      <button class="me" id="me" title="Your name on comments"></button>
+      <div class="people" id="people" hidden></div>
+      <span class="grow"></span>
+      <button type="button" class="waiting" id="waiting" title="Open the next mention" hidden></button>
+      <button type="button" class="icon-btn rp-present" id="present-btn" title="Present" aria-label="Present"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>
+      <button type="button" class="btn primary sm rp-share" id="share-btn">Share</button>
+    </div>
+    <div class="rp-tabs" id="rp-tabs">
+      <div class="rp-tablist" role="tablist" aria-label="Panel">
+        <button type="button" role="tab" data-rp="design" class="on" aria-selected="true">Details</button>
+        <button type="button" role="tab" data-rp="proto" aria-selected="false">Prototype<b class="badge soft" id="flow-count" hidden></b></button>
+        <button type="button" role="tab" data-rp="ai" id="rp-ai" aria-selected="false" hidden>AI</button>
+      </div>
+      <b class="rp-dev-title" id="rp-dev-title" hidden>Inspect</b>
+      <span class="grow"></span>
+      <div class="zoom" id="zoom">
+        <button id="zoom-out" aria-label="Zoom out" hidden>−</button>
+        <span id="zoom-pct">100%</span>
+        <svg class="zoom-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        <button id="zoom-in" aria-label="Zoom in" hidden>+</button>
+        <button id="zoom-fit" title="Fit all (Shift+1)" hidden>Fit</button>
+      </div>
+    </div>
+    <div class="rp-cmt-head" id="rp-cmt-head" hidden>
+      <b>Comments</b>
+      <span class="grow"></span>
+      <button type="button" class="icon-btn" id="rp-cmt-close" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+    </div>
+    <div class="rp-body" id="rp-body">
+      <div class="rp-page" id="page-panel"></div>
+      <div class="fl inspector docked" id="inspector" hidden></div>
+      <aside class="fl inspector comments-panel docked" id="comments-panel" aria-label="Comments" hidden></aside>
+      <div class="rp-proto" id="proto-panel" hidden></div>
+      <div class="rp-dev" id="dev-panel" hidden></div>
+      <section class="rp-ai" id="ai-host" hidden></section>
+    </div>
+    <div class="rp-stash" hidden>
+      <div id="rail-ai"></div>
+      <button class="anno-toggle" id="annotations-toggle" aria-pressed="true" hidden><i class="anno-mark" aria-hidden="true">✦</i><span>AI notes</span><b>0</b></button>
+    </div>
+    <form class="askbar" id="askbar" hidden>
+      <span class="ask-at">@</span>
+      <input id="ask-input" autocomplete="off" placeholder="Ask @claude about this screen…">
+      <button class="btn primary sm" type="submit">Send</button>
+    </form>
+  </aside>
+
+  <div class="page-empty" id="page-empty" hidden><b>Empty page.</b><span>Right-click a section name to bring it here.</span></div>
+
+  <div class="fl tools" id="tools" role="toolbar" aria-label="Tools">
+    <button data-tool="move" class="on" title="Move (V)" aria-label="Move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 3.5 19 11l-6.2 1.8L10 19z"/></svg></button>
+    <button data-tool="comment" title="Comment (C): click a spot on a screen" aria-label="Comment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 1-4.2 15.9L3.5 20.5l1.1-4.3A8.5 8.5 0 0 1 12 3.5z"/></svg></button>
+    <button data-tool="sticky" hidden title="Sticky note (N): click the canvas" aria-label="Sticky note"></button>
+    <span class="tools-sep" aria-hidden="true"></span>
+    <button type="button" class="tool-dev" id="dev-toggle" aria-pressed="false" title="Dev Mode (Shift+D): sizes, distances and code" aria-label="Dev Mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg></button>
+    <div class="seg icons tools-modes" id="views" role="radiogroup" aria-label="View" hidden>
+      <button data-view="canvas" class="on" aria-label="Canvas">Canvas</button>
+      <button data-view="flow" aria-label="Flow">Flow</button>
+    </div>
+  </div>
+
+  <div class="fl note" id="note" hidden></div>
+
+  <button class="fl reader-pill" id="reader-pill" hidden></button>
+
+  <div class="fl frame-bar" id="frame-bar" hidden></div>
+
+  <div class="empty" id="empty" hidden>
+    <div class="fl card">
+      <img class="empty-logo" src="/logo.svg" alt="">
+      <div class="eyebrow">Screenbook</div>
+      <h1>Nothing drawn yet.</h1>
+      <p>Open a chat, run <code>/screenbook</code> and ask for the first screen. It shows up here as soon as it is saved.</p>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay" hidden>
+    <header class="ov-top">
+      <button class="icon-btn" id="ov-close" aria-label="Close">✕</button>
+      <div class="ov-title"><b id="ov-name"></b><span id="ov-meta"></span></div>
+      <div class="ov-nav" id="ov-nav" hidden><button class="icon-btn" id="ov-prev" aria-label="Previous screen">‹</button><span id="ov-pos"></span><button class="icon-btn" id="ov-next" aria-label="Next screen">›</button></div>
+      <div class="seg" id="ov-versions"></div>
+      <div class="grow"></div>
+      <button class="btn sm" id="ov-play" title="Present: click through the linked screens"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>Present</button>
+      <button class="btn sm ov-export" id="ov-export" aria-haspopup="menu">Export</button>
+      <button class="btn sm" id="ov-compare">Compare with official</button>
+      <button class="btn sm" id="ov-comment">Comment</button>
+      <span class="vr"></span><button class="btn sm approve" id="ov-approve" hidden>✓ Approve<span class="wide-only"> this screen</span></button>
+    </header>
+    <div class="ov-body">
+      <div class="ov-stage" id="ov-stage"></div>
+      <div class="ov-zoom" id="ov-zoom"><button class="btn" id="ov-zoom-out" aria-label="Smaller">−</button><button class="btn" id="ov-zoom-fit">Fit to screen</button><button class="btn" id="ov-zoom-in" aria-label="Larger">+</button></div>
+      <div class="ov-panel">
+        <div class="seg ov-tabs" id="ov-tabs" role="tablist"><button data-panel="talk" class="on" role="tab">Conversation</button><button data-panel="inspect" role="tab" title="Inspect (I)">Inspect</button><button data-panel="history" role="tab" title="History (H)">History</button></div>
+        <aside class="ov-side" id="ov-side"></aside>
+        <aside class="ov-side" id="ov-dev" hidden></aside>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="name-dialog">
+    <form method="dialog" id="name-form">
+      <h2>How should we call you?</h2>
+      <p>This name goes on your comments and approvals.</p>
+      <input id="name-input" required maxlength="40" placeholder="Your name">
+      <div class="row end"><button class="btn primary" value="ok">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="approve-dialog">
+    <form method="dialog">
+      <h2 id="approve-title">Approve?</h2>
+      <p id="approve-text"></p>
+      <div class="row end"><button class="btn" id="approve-cancel" value="cancel">Cancel</button><button class="btn approve" value="approve">Approve</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="archive-dialog">
+    <form method="dialog">
+      <h2 id="archive-title">Archive this proposal?</h2>
+      <p>It leaves the open proposals and its public link stops working. Nothing is deleted: the screens and comments stay in Archived, and you can restore it.</p>
+      <input id="archive-reason" maxlength="280" placeholder="Reason (optional)">
+      <div class="row end"><button class="btn" id="archive-cancel" value="cancel">Cancel</button><button class="btn primary" value="archive">Archive</button></div>
+    </form>
+  </dialog>
+
+  <div class="fl frame-menu" id="frame-menu" hidden></div>
+
+  <div class="overlay" id="editor" hidden>
+    <header class="ov-top">
+      <button class="icon-btn" id="ed-close" aria-label="Close">✕</button>
+      <div class="ov-title"><b id="ed-name"></b><span id="ed-meta"></span></div>
+      <div class="grow"></div>
+      <span class="muted ed-count" id="ed-count"></span>
+      <button class="btn sm" id="ed-discard">Discard</button>
+      <button class="btn sm primary" id="ed-save" disabled>Save as new version</button>
+    </header>
+    <div class="ov-body">
+      <div class="ov-stage" id="ed-stage"></div>
+      <aside class="ov-side" id="ed-side"></aside>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script type="module" src="/app.js"></script>
+  <script type="module" src="/shell.js"></script>
+  <script type="module" src="/chrome.js"></script>
+</body>
+</html>

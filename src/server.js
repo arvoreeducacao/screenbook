@@ -1,214 +1,75 @@
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Book } from "./book.js";
-import { INSPECT_BRIDGE } from "./inspect-bridge.js";
-import { EDIT_BRIDGE } from "./edit-bridge.js";
+import { STATIC_FILES, STATIC_TYPES as TYPES, readStatic, viewerPage as hostedViewerPage, withBridges, withNotice } from "./host.js";
 import { createLive } from "./live.js";
 import { createProduct, isMulti, listProducts, productBooks, productSummaries } from "./products.js";
 import { RPC_METHODS, decode, encode } from "./remote.js";
 import { createKeys, isLoopback } from "./keys.js";
 import { stampAuthor } from "./ai/index.js";
-import { pickLang, translate } from "../viewer/i18n.js";
+import { BETA_DIR, BETA_PREFIX, betaPage, betaStatic, pinnedPage, wantsBeta } from "./beta.js";
+import { createInvites, inviteDialog } from "./invite.js";
+import { pickLang, translate } from "../viewer-beta/i18n.js";
 
-const VIEWER = fileURLToPath(new URL("../viewer/", import.meta.url));
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
+const COMPRESSIBLE = /^(application\/json|text\/|image\/svg)/;
+const COMPRESS_FROM = 1024;
+const COMPRESS_UP_TO = 2_000_000;
+const packed = new Map();
+const PACKED_LIMIT = 400;
 
-const BRIDGE = `<script>
-(function () {
-  var commenting = false;
-  var editing = false;
-  var picked = [];
-  var outlines = null;
-  function pieceOf(node) {
-    return node && node.closest ? node.closest("[data-el]") : null;
+function encodingOf(response) {
+  const accepted = String(response.acceptEncoding ?? "");
+  if (/\bbr\b/.test(accepted)) return "br";
+  if (/\bgzip\b/.test(accepted)) return "gzip";
+  return "";
+}
+
+function pack(encoding, bytes) {
+  if (encoding === "br") return brotliCompressSync(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5, [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
+  return gzipSync(bytes, { level: 6 });
+}
+
+function compress(response, status, type, payload, cacheKey) {
+  if (status !== 200 && status !== 201) return null;
+  if (payload == null || !COMPRESSIBLE.test(type)) return null;
+  const bytes = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload));
+  if (bytes.length < COMPRESS_FROM || bytes.length > COMPRESS_UP_TO) return null;
+  const encoding = encodingOf(response);
+  if (!encoding) return null;
+  const key = cacheKey ? `${encoding}:${cacheKey}` : "";
+  if (key && packed.has(key)) return { encoding, body: packed.get(key) };
+  const body = pack(encoding, bytes);
+  if (key) {
+    if (packed.size >= PACKED_LIMIT) packed.clear();
+    packed.set(key, body);
   }
-  function nodeOf(name) {
-    return document.querySelector('[data-el="' + CSS.escape(name) + '"]');
-  }
-  function describe(name) {
-    var node = nodeOf(name);
-    if (!node) return null;
-    var cs = getComputedStyle(node);
-    return {
-      el: name,
-      text: node.children.length ? null : node.textContent,
-      background: cs.backgroundColor,
-      color: cs.color,
-      fontSize: parseFloat(cs.fontSize),
-      fontWeight: cs.fontWeight,
-      padding: parseFloat(cs.paddingTop),
-      radius: parseFloat(cs.borderTopLeftRadius),
-      hidden: cs.display === "none"
-    };
-  }
-  function outline(node, name, solid, index) {
-    var box = node.getBoundingClientRect();
-    var frame = document.createElement("div");
-    frame.style.cssText = "position:absolute;pointer-events:none;border-radius:4px;left:" + (box.left + scrollX - 2) + "px;top:" + (box.top + scrollY - 2) + "px;width:" + (box.width + 4) + "px;height:" + (box.height + 4) + "px;border:2px " + (solid ? "solid" : "dashed") + " #4E6FFF";
-    var tag = document.createElement("span");
-    tag.textContent = (index ? index + " · " : "") + name;
-    tag.style.cssText = "position:absolute;left:-2px;top:-21px;background:#4E6FFF;color:#fff;font:600 11px system-ui,sans-serif;padding:2px 6px;border-radius:4px 4px 4px 0;white-space:nowrap";
-    frame.appendChild(tag);
-    outlines.appendChild(frame);
-  }
-  function drawOutlines(hovered) {
-    if (outlines) outlines.remove();
-    outlines = document.createElement("div");
-    outlines.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;z-index:2147483646";
-    picked.forEach(function (name, index) {
-      var node = nodeOf(name);
-      if (node) outline(node, name, true, picked.length > 1 ? index + 1 : 0);
-    });
-    if (hovered && picked.indexOf(hovered.getAttribute("data-el")) === -1) outline(hovered, hovered.getAttribute("data-el"), false, 0);
-    document.body.appendChild(outlines);
-  }
-  function palette() {
-    var counts = {};
-    var nodes = document.body ? document.body.getElementsByTagName("*") : [];
-    for (var i = 0; i < nodes.length && i < 3000; i++) {
-      var cs = getComputedStyle(nodes[i]);
-      [cs.backgroundColor, cs.color].forEach(function (value) {
-        if (!value || value === "transparent" || value.replace(/ /g, "").slice(-3) === ",0)") return;
-        counts[value] = (counts[value] || 0) + 1;
-      });
-    }
-    return Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).slice(0, 12);
-  }
-  ["gesturestart", "gesturechange", "gestureend"].forEach(function (type) {
-    document.addEventListener(type, function (event) { event.preventDefault(); }, { passive: false });
-  });
-  document.addEventListener("mousemove", function (event) {
-    if (!editing) return;
-    drawOutlines(pieceOf(event.target));
-  });
-  document.addEventListener("click", function (event) {
-    if (!editing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    var target = pieceOf(event.target);
-    if (!target) return;
-    var name = target.getAttribute("data-el");
-    if (event.shiftKey) {
-      var at = picked.indexOf(name);
-      if (at === -1) picked.push(name);
-      else picked.splice(at, 1);
-    } else {
-      picked = [name];
-    }
-    drawOutlines(null);
-    parent.postMessage({ type: "edit-pick", els: picked.slice(), info: picked.length ? describe(picked[0]) : null }, "*");
-  }, true);
-  window.addEventListener("message", function (event) {
-    var data = event.data || {};
-    if (data.type === "mode") {
-      commenting = !!data.comment;
-      editing = !!data.edit;
-      if (!editing) {
-        picked = [];
-        if (outlines) outlines.remove();
-      }
-      document.documentElement.style.cursor = commenting || editing ? "crosshair" : "";
-      if (editing) parent.postMessage({ type: "edit-ready", palette: palette() }, "*");
-    }
-    if (data.type === "edit-select") {
-      picked = (data.els || []).filter(function (name) { return !!nodeOf(name); });
-      drawOutlines(null);
-      parent.postMessage({ type: "edit-pick", els: picked.slice(), info: picked.length ? describe(picked[0]) : null }, "*");
-    }
-    if (data.type === "edit-apply") {
-      (data.els || []).forEach(function (name) {
-        var node = nodeOf(name);
-        if (!node) return;
-        if (data.prop === "text") node.textContent = data.value;
-        else node.style.setProperty(data.prop, data.value);
-      });
-      drawOutlines(null);
-      if (picked.length) parent.postMessage({ type: "edit-info", info: describe(picked[0]) }, "*");
-    }
-    if (data.type === "pins") drawPins(data.pins || []);
-    if (data.type === "settle") settle(data.id);
-    if (data.type === "probe") {
-      var hit = document.elementFromPoint(data.x * innerWidth, data.y * innerHeight);
-      var piece = hit && hit.closest("[data-el]");
-      parent.postMessage({ type: "probed", id: data.id, el: piece ? piece.getAttribute("data-el") : null }, "*");
-    }
-    if (data.type === "boxes") whenSettled().then(function () { measure(data.id); });
-  });
-  function measure(id) {
-    var boxes = {};
-    document.querySelectorAll("[data-el]").forEach(function (node) {
-      var name = node.getAttribute("data-el");
-      var box = node.getBoundingClientRect();
-      if (!name || boxes[name] || (!box.width && !box.height)) return;
-      boxes[name] = { left: (box.left + scrollX) / innerWidth, top: (box.top + scrollY) / innerHeight, width: box.width / innerWidth, height: box.height / innerHeight };
-    });
-    parent.postMessage({ type: "boxes", id: id, boxes: boxes }, "*");
-  }
-  document.addEventListener("click", function (event) {
-    if (!commenting) return;
-    event.preventDefault();
-    event.stopPropagation();
-    var target = event.target.closest("[data-el]");
-    parent.postMessage({ type: "pick", el: target ? target.getAttribute("data-el") : null }, "*");
-  }, true);
-  function nextFrame() {
-    return new Promise(function (resolve) { requestAnimationFrame(function () { resolve(); }); });
-  }
-  function loaded() {
-    if (document.readyState === "complete") return Promise.resolve();
-    return new Promise(function (resolve) { addEventListener("load", function () { resolve(); }, { once: true }); });
-  }
-  var settled = null;
-  function whenSettled() {
-    var fonts = function () { return document.fonts ? document.fonts.ready : null; };
-    if (!settled) settled = loaded().then(nextFrame).then(fonts).then(nextFrame, nextFrame).then(nextFrame);
-    return settled;
-  }
-  function settle(id) {
-    whenSettled().then(function () {
-      parent.postMessage({ type: "settled", id: id }, "*");
-    });
-  }
-  function drawPins(pins) {
-    var old = document.getElementById("__screenbook_pins");
-    if (old) old.remove();
-    var layer = document.createElement("div");
-    layer.id = "__screenbook_pins";
-    layer.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647";
-    pins.forEach(function (pin) {
-      var target = pin.el && document.querySelector('[data-el="' + CSS.escape(pin.el) + '"]');
-      if (!target) return;
-      var box = target.getBoundingClientRect();
-      var badge = document.createElement("button");
-      badge.textContent = pin.count;
-      badge.title = pin.el;
-      var left = box.right + 6;
-      if (left + 26 > document.documentElement.clientWidth) left = box.left - 32;
-      if (left < 0) left = box.right - 30;
-      var top = Math.max(0, box.top - 14);
-      badge.style.cssText = "position:absolute;left:" + (left + scrollX) + "px;top:" + (top + scrollY) + "px;width:26px;height:26px;border-radius:50% 50% 50% 3px;border:2px solid #fff;background:" + pin.color + ";color:#fff;font:700 11px system-ui,sans-serif;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer;padding:0";
-      badge.addEventListener("click", function (event) {
-        event.stopPropagation();
-        parent.postMessage({ type: "open", el: pin.el }, "*");
-      });
-      layer.appendChild(badge);
-    });
-    document.body.appendChild(layer);
-  }
-  var names = [];
-  document.querySelectorAll("[data-el]").forEach(function (node) {
-    var name = node.getAttribute("data-el");
-    if (name && names.indexOf(name) === -1) names.push(name);
-  });
-  parent.postMessage({ type: "ready", els: names }, "*");
-})();
-</script>`;
+  return { encoding, body };
+}
+
+function sendRaw(response, status, payload, type, headers = {}, cacheKey = "") {
+  const squeezed = headers["Content-Encoding"] ? null : compress(response, status, type, payload, cacheKey);
+  const vary = COMPRESSIBLE.test(type) ? { Vary: "Accept-Encoding" } : {};
+  response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...vary, ...headers, ...(squeezed ? { "Content-Encoding": squeezed.encoding } : {}) });
+  response.end(squeezed ? squeezed.body : payload);
+}
 
 function send(response, status, body, type = "application/json; charset=utf-8", headers = {}) {
-  response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...headers });
-  response.end(type.startsWith("application/json") ? JSON.stringify(body) : body);
+  sendRaw(response, status, type.startsWith("application/json") ? JSON.stringify(body) : body, type, headers);
+}
+
+function notModified(response, etag, headers = {}) {
+  response.writeHead(304, { ETag: etag, "Cache-Control": "no-cache", ...headers });
+  response.end();
+}
+
+function sendFresh(request, response, value) {
+  const text = JSON.stringify(value);
+  const etag = `"${createHash("sha1").update(text).digest("base64url").slice(0, 22)}"`;
+  if (request.headers["if-none-match"] === etag) return notModified(response, etag);
+  return sendRaw(response, 200, text, "application/json; charset=utf-8", { ETag: etag, "Cache-Control": "no-cache" });
 }
 
 async function readBody(request, limit = 1_000_000) {
@@ -225,22 +86,12 @@ async function readBody(request, limit = 1_000_000) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
 
-const STATIC_FILES = new Set(["style.css", "app.js", "i18n.js", "i18n-pt.js", "live.js", "proposal.js", "annotations.js", "arrange.js", "pages.js", "tabs.js", "layers.js", "components.js", "menu.js", "zoom.js", "palette.js", "stickies.js", "ai.js", "logo.svg", "board.js", "board-model.js", "board.css"]);
-for (const file of ["ui.css", "shell.js", "devmode.css", "home.css", "home.js", "inspect.js", "history.js", "present.js", "export.js", "edit.js", "edit-ops.js", "edit.css"]) STATIC_FILES.add(file);
-STATIC_FILES.add("flow.js");
-STATIC_FILES.add("mentions.js");
-STATIC_FILES.add("shot.js");
-STATIC_FILES.add("card-frames.js");
-STATIC_FILES.add("attachments.js");
-STATIC_FILES.add("mermaid.js");
-
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-async function viewerPage(base) {
-  const html = (await readFile(join(VIEWER, "index.html"), "utf8"));
-  return html.replace("</head>", `  <meta name="screenbook-base" content="${escapeHtml(base)}">\n</head>`);
+function viewerPage(request, base, notice = null, alwaysBeta = false) {
+  return alwaysBeta || wantsBeta(request) ? betaPage({ base, notice }) : hostedViewerPage({ base, notice });
 }
 
 const LINK_PREVIEW_BOTS = /Slackbot|Twitterbot|facebookexternalhit|LinkedInBot|WhatsApp|Discordbot|TelegramBot|SkypeUriPreview|Googlebot/i;
@@ -258,17 +109,56 @@ function languageOf(request) {
   return pickLang(request.headers["accept-language"]);
 }
 
-function editedAgo(language, iso, now = Date.now()) {
-  if (!iso) return translate(language, "Nothing drawn yet");
+function timeAgo(language, iso, now = Date.now()) {
   const minutes = Math.round((Date.parse(iso) - now) / 60000);
-  if (minutes > -1) return translate(language, "Edited just now");
+  if (minutes > -1) return null;
   const [value, unit] =
     minutes > -60 ? [minutes, "minute"]
     : minutes > -1440 ? [Math.round(minutes / 60), "hour"]
     : minutes > -43200 ? [Math.round(minutes / 1440), "day"]
     : minutes > -525600 ? [Math.round(minutes / 43200), "month"]
     : [Math.round(minutes / 525600), "year"];
-  return translate(language, "Edited {when}", { when: new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(value, unit) });
+  return new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(value, unit);
+}
+
+function editedAgo(language, iso) {
+  if (!iso) return translate(language, "Nothing drawn yet");
+  const when = timeAgo(language, iso);
+  return when ? translate(language, "Edited {when}", { when }) : translate(language, "Edited just now");
+}
+
+function dateCell(language, kind, iso) {
+  const when = iso ? (timeAgo(language, iso) ?? translate(language, "just now")) : "";
+  const exact = iso ? new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(iso)) : "";
+  return `<span class="cell cell-${kind}" aria-hidden="true"${exact ? ` title="${escapeHtml(exact)}"` : ""}>${escapeHtml(when)}</span>`;
+}
+
+const ACTIVE_SHOWN = 4;
+
+function activeCell(language, people) {
+  if (!people.length) return '<span class="cell cell-active"></span>';
+  const faces = people
+    .slice(0, ACTIVE_SHOWN)
+    .map(({ name, avatar }) => `<i class="face" title="${escapeHtml(name)}">${escapeHtml(name.trim().charAt(0).toUpperCase())}${avatar ? `<img src="${escapeHtml(avatar)}" alt="" onerror="this.remove()">` : ""}</i>`)
+    .join("");
+  const more = people.length > ACTIVE_SHOWN ? `<i class="face more">+${people.length - ACTIVE_SHOWN}</i>` : "";
+  const label = `${translate(language, "Active now")}: ${people.map(({ name }) => name).join(", ")}`;
+  return `<span class="cell cell-active" role="img" aria-label="${escapeHtml(label)}">${faces}${more}</span>`;
+}
+
+function listCells(language, product, people) {
+  return [
+    `<span class="cell cell-screens" aria-hidden="true">${product.screens}</span>`,
+    `<span class="cell cell-proposals" aria-hidden="true">${product.openProposals}</span>`,
+    dateCell(language, "edited", product.updatedAt),
+    dateCell(language, "created", product.createdAt),
+    activeCell(language, people),
+  ].join("");
+}
+
+function listHead(language) {
+  const columns = [["name", "Name"], ["screens", "Screens"], ["proposals", "Open proposals"], ["edited", "Last edited"], ["created", "Created"], ["active", "Active now"]];
+  return `<div class="list-head" aria-hidden="true">${columns.map(([kind, label]) => `<span class="cell-${kind}">${escapeHtml(translate(language, label))}</span>`).join("")}</div>`;
 }
 
 function plural(language, count, one, many) {
@@ -284,10 +174,12 @@ const ICONS = {
   plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-linecap="round"/></svg>',
   file: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.5" stroke="currentColor"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" stroke="currentColor" stroke-linecap="round"/></svg>',
   theme: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="5.5" stroke="currentColor"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor"/></svg>',
+  flask: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094M8.5 2h7"/></svg>',
+  back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   chevron: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="m3 4 2 2 2-2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
-function productCard(language, product) {
+function productCard(language, product, beta) {
   const id = escapeHtml(product.id);
   const name = escapeHtml(product.name);
   const initial = escapeHtml(product.name.trim().charAt(0).toUpperCase());
@@ -296,17 +188,20 @@ function productCard(language, product) {
     : "";
   const meta = [editedAgo(language, product.updatedAt), plural(language, product.screens, "1 screen", "{n} screens")];
   if (product.openProposals) meta.push(plural(language, product.openProposals, "1 open proposal", "{n} open proposals"));
-  return `<a class="card" href="/${id}/" data-name="${name.toLowerCase()}" data-updated="${escapeHtml(product.updatedAt ?? "")}"><div class="card-thumb"><span class="card-initial">${initial}</span>${cover}</div><div class="card-body"><span class="card-icon">${initial}</span><div class="card-text"><b>${name}</b><span title="${escapeHtml(meta.join(" · "))}">${escapeHtml(meta.join(" · "))}</span></div></div></a>`;
+  return `<a class="card" href="/${id}/" data-name="${name.toLowerCase()}" data-updated="${escapeHtml(product.updatedAt ?? "")}"><div class="card-thumb"><span class="card-initial">${initial}</span>${cover}</div><div class="card-body"><span class="card-icon">${initial}</span><div class="card-text"><b>${name}</b><span title="${escapeHtml(meta.join(" · "))}">${escapeHtml(meta.join(" · "))}</span></div></div>${beta ? listCells(language, product, beta.active(product.id)) : ""}</a>`;
 }
 
-function productsPage(language, products) {
+const CLASSIC_FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap";
+const BETA_FONTS = "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap";
+
+function productsPage(language, products, { beta = null, invite = false } = {}) {
   const tr = (text) => escapeHtml(translate(language, text));
   const items = [...products]
     .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
-    .map((product) => productCard(language, product))
+    .map((product) => productCard(language, product, beta))
     .join("");
   const total = products.length;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Screenbook</title><link rel="icon" href="/logo.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/home.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem("screenbook.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script></head><body class="home"><aside class="home-side" id="home-side"><div class="home-brand"><img src="/logo.svg" alt=""><b>Screenbook</b></div><label class="home-search">${ICONS.search}<input id="home-search" type="search" placeholder="${tr("Search products")}" autocomplete="off"></label><nav class="home-nav"><button class="home-nav-item on" data-view="recent">${ICONS.clock}<span>${tr("Recent")}</span></button><button class="home-nav-item" data-view="all">${ICONS.folder}<span>${tr("All products")}</span><em>${total}</em></button></nav><div class="home-side-fill"></div><nav class="home-nav"><button class="home-nav-item" id="home-create-side">${ICONS.plus}<span>${tr("Create product")}</span></button><button class="home-nav-item" id="home-theme">${ICONS.theme}<span>${tr("Theme")}</span></button></nav></aside><main class="home-main"><header class="home-head"><button class="home-icon home-menu" id="home-menu" aria-label="Menu">${ICONS.list}</button><h1 id="home-title">${tr("Recent")}</h1><div class="home-tools"><div class="home-seg" role="group" aria-label="${tr("Sort")}"><button data-sort="updated" class="on">${tr("Last edited")}</button><button data-sort="name">${tr("Name")}</button></div><div class="home-seg home-seg-icons" role="group" aria-label="${tr("Layout")}"><button data-layout="grid" class="on" aria-label="${tr("Grid")}" title="${tr("Grid")}">${ICONS.grid}</button><button data-layout="list" aria-label="${tr("List")}" title="${tr("List")}">${ICONS.list}</button></div><div class="home-create"><button class="home-new" id="home-create">${ICONS.plus}<span>${tr("New product")}</span></button><form class="home-pop" id="home-pop" hidden><label for="home-new-name">${tr("Product name")}</label><input id="home-new-name" required maxlength="60" placeholder="${tr("e.g. Storefront")}" autocomplete="off"><p class="home-pop-error" id="home-pop-error" hidden></p><div class="home-pop-actions"><button type="button" class="btn" id="home-pop-cancel">${tr("Cancel")}</button><button class="btn primary">${tr("Create")}</button></div></form></div></div></header><section class="home-grid" id="home-grid">${items}</section><p class="home-empty" id="home-empty"${items ? " hidden" : ""}>${items ? tr("No product with that name.") : tr("No products yet. Create the first one or ask in a chat.")}</p></main><script type="module" src="/home.js"></script></body></html>`;
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Screenbook</title><link rel="icon" href="/logo.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="${beta ? BETA_FONTS : CLASSIC_FONTS}"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ui.css"><link rel="stylesheet" href="/home.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem("screenbook.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script></head><body class="home"><aside class="home-side" id="home-side"><div class="home-brand"><img src="/logo.svg" alt=""><b>Screenbook</b>${beta ? `<span class="beta-chip">${tr("Beta")}</span>` : ""}</div><label class="home-search">${ICONS.search}<input id="home-search" type="search" placeholder="${tr("Search products")}" autocomplete="off"></label><nav class="home-nav"><button class="home-nav-item on" data-view="recent">${ICONS.clock}<span>${tr("Recent")}</span></button><button class="home-nav-item" data-view="all">${ICONS.folder}<span>${tr("All products")}</span><em>${total}</em></button></nav><div class="home-side-fill"></div><nav class="home-nav"><button class="home-nav-item" id="home-create-side">${ICONS.plus}<span>${tr("Create product")}</span></button><button class="home-nav-item" id="home-theme">${ICONS.theme}<span>${tr("Theme")}</span></button><hr class="home-rule">${beta ? `<button class="home-nav-item" id="home-version" data-version="classic">${ICONS.back}<span>${tr("Go back to the old version")}</span></button>` : `<button class="home-nav-item" id="home-version" data-version="beta">${ICONS.flask}<span>${tr("Try the beta")}</span></button>`}</nav></aside><main class="home-main"><header class="home-head"><button class="home-icon home-menu" id="home-menu" aria-label="Menu">${ICONS.list}</button><h1 id="home-title">${tr("Recent")}</h1><div class="home-tools"><div class="home-seg" role="group" aria-label="${tr("Sort")}"><button data-sort="updated" class="on">${tr("Last edited")}</button><button data-sort="name">${tr("Name")}</button></div><div class="home-seg home-seg-icons" role="group" aria-label="${tr("Layout")}"><button data-layout="grid" class="on" aria-label="${tr("Grid")}" title="${tr("Grid")}">${ICONS.grid}</button><button data-layout="list" aria-label="${tr("List")}" title="${tr("List")}">${ICONS.list}</button></div><div class="home-create"><button class="home-new" id="home-create">${ICONS.plus}<span>${tr("New product")}</span></button><form class="home-pop" id="home-pop" hidden><label for="home-new-name">${tr("Product name")}</label><input id="home-new-name" required maxlength="60" placeholder="${tr("e.g. Storefront")}" autocomplete="off"><p class="home-pop-error" id="home-pop-error" hidden></p><div class="home-pop-actions"><button type="button" class="btn" id="home-pop-cancel">${tr("Cancel")}</button><button class="btn primary">${tr("Create")}</button></div></form></div></div></header><section class="home-grid" id="home-grid">${beta && items ? listHead(language) : ""}${items}</section><p class="home-empty" id="home-empty"${items ? " hidden" : ""}>${items ? tr("No product with that name.") : tr("No products yet. Create the first one or ask in a chat.")}</p></main>${invite ? inviteDialog(language) : ""}<script type="module" src="/home.js"></script></body></html>`;
 }
 
 function personOf(user, url, language) {
@@ -316,9 +211,7 @@ function personOf(user, url, language) {
 
 async function sendScreenHtml(response, book, id, version) {
   const html = await book.composedHtml(id, version);
-  const bridges = BRIDGE + INSPECT_BRIDGE + EDIT_BRIDGE;
-  const withBridge = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => `${bridges}</body>`) : html + bridges;
-  return send(response, 200, withBridge, "text/html; charset=utf-8", {
+  return send(response, 200, withBridges(html), "text/html; charset=utf-8", {
     "Content-Security-Policy": "sandbox allow-scripts",
   });
 }
@@ -564,7 +457,7 @@ async function apiRoute({ book, key, live, ai, auth, request, response, path, ur
     return live.agent({ key, activity: user?.via ? { ...body, via: user.via } : body }) ? send(response, 204, "", "text/plain") : send(response, 400, { error: "pass handle and session" });
   }
   if (request.method === "GET" && path === "/api/overview") {
-    return send(response, 200, await book.overview(url.searchParams.get("handle")));
+    return sendFresh(request, response, await book.overview(url.searchParams.get("handle")));
   }
   if (request.method === "GET" && path === "/api/components") {
     return send(response, 200, await book.components());
@@ -744,11 +637,11 @@ async function shareRoute({ book, base, token, request, response, path, url, mak
     response.writeHead(302, { Location: `${base}/` });
     return response.end();
   }
-  if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage(base), TYPES[".html"]);
+  if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage(request, base), TYPES[".html"]);
   if (request.method === "GET" && path === "/api/me") {
     return send(response, 200, { auth: false, user: null, share: { proposal: share.proposal, expiresAt: share.expiresAt } });
   }
-  if (request.method === "GET" && path === "/api/overview") return send(response, 200, await book.sharedOverview(share));
+  if (request.method === "GET" && path === "/api/overview") return sendFresh(request, response, await book.sharedOverview(share));
   if (request.method === "GET" && (match = path.match(/^\/api\/screens\/([\w-]+)\/v(\d+)\.(html|png|thumb\.webp)$/))) {
     const [, id, version, kind] = match;
     await book.sharedScreen(share, id, Number(version));
@@ -776,10 +669,29 @@ async function shareRoute({ book, base, token, request, response, path, url, mak
   return send(response, 404, { error: "not found" });
 }
 
+const APP_V2_FILES = new Set(["app.js", "app.css"]);
+
+async function appV2Route(response, path) {
+  const file = path.slice("/app-v2/".length);
+  if (APP_V2_FILES.has(file)) {
+    const content = await readFile(join(BETA_DIR, "app-v2", file));
+    return send(response, 200, content, TYPES[extname(file)]);
+  }
+  const html = await readFile(join(BETA_DIR, "app-v2", "index.html"));
+  return send(response, 200, html, TYPES[".html"]);
+}
+
 async function staticRoute(response, file) {
-  if (!STATIC_FILES.has(file)) return send(response, 404, { error: "not found" });
-  const content = await readFile(join(VIEWER, file));
-  return send(response, 200, content, TYPES[extname(file)] ?? "application/octet-stream");
+  const asset = await readStatic(file);
+  if (!asset) return send(response, 404, { error: "not found" });
+  return send(response, 200, asset.body, asset.type);
+}
+
+async function betaStaticRoute(request, response, file, url) {
+  const asset = await betaStatic(file, url.searchParams.get("v"));
+  if (!asset) return send(response, 404, { error: "not found" });
+  if (request.headers["if-none-match"] === asset.etag) return notModified(response, asset.etag, { "Cache-Control": asset.cache });
+  return sendRaw(response, 200, await asset.body(), asset.type, { ETag: asset.etag, "Cache-Control": asset.cache }, asset.etag);
 }
 
 function connectPage({ login, callback, state, label, language }) {
@@ -820,8 +732,10 @@ async function connectRoute({ request, response, url, auth, keys }) {
   return response.end();
 }
 
-export function createViewerServer({ store, auth = null, live = createLive(), ai = null, keys = createKeys({ store }), people = null, makeThumb = defaultThumb, takeShot = defaultShot }) {
+export function createViewerServer({ store, auth = null, live = createLive(), ai: givenAi = null, keys = createKeys({ store }), people = null, makeThumb = defaultThumb, takeShot = defaultShot, notice = null, alwaysBeta = false }) {
+  const ai = notice ? null : givenAi;
   const single = new Book(store);
+  const invites = createInvites({ store });
   const seen = new Map();
   const bookFor = productBooks(store);
   let multi = null;
@@ -842,6 +756,7 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
     if (path === "/healthz") return send(response, 200, { ok: true });
     if (auth && path.startsWith("/auth/")) return auth.handle(request, response, url);
     if (path === "/connect") return connectRoute({ request, response, url, auth, keys });
+    if (request.method === "GET" && path.startsWith(BETA_PREFIX)) return betaStaticRoute(request, response, path.slice(BETA_PREFIX.length), url);
     if (request.method === "GET" && STATIC_FILES.has(path.slice(1))) return staticRoute(response, path.slice(1));
     const shared = path.match(/^(?:\/([a-z0-9][a-z0-9-]*))?\/s\/([\w-]+)(\/.*)?$/);
     if (shared && Boolean(shared[1]) === (await isMultiNow())) {
@@ -863,15 +778,21 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
     if (request.method === "POST" && path === "/api/keys/revoke" && user && !user.via) return send(response, 200, { revoked: await keys.revokeAll(user.login) });
     rememberPerson(seen, user);
 
+    if (request.method === "GET" && (path === "/app-v2" || path.startsWith("/app-v2/"))) return appV2Route(response, path);
+
     if (!(await isMultiNow())) {
       if (request.method === "GET" && path === "/api/me") return send(response, 200, { auth: Boolean(auth), user, ai: Boolean(ai) });
       if (path.startsWith("/api/")) return apiRoute({ book: single, key: "", live, ai, auth, request, response, path, url, user, people, seen, makeThumb, takeShot });
-      if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage(""), TYPES[".html"]);
+      if (request.method === "GET" && path === "/") return send(response, 200, await viewerPage(request, "", notice, alwaysBeta), TYPES[".html"]);
       return send(response, 404, { error: "not found" });
     }
 
     if (request.method === "GET" && path === "/") {
-      return send(response, 200, productsPage(languageOf(request), await productSummaries(store)), TYPES[".html"]);
+      const beta = alwaysBeta || wantsBeta(request);
+      const invite = !beta && !notice && (user ? await invites.pending(user.login).catch(() => false) : true);
+      const page = productsPage(languageOf(request), await productSummaries(store), { beta: beta ? { active: live.peopleIn } : null, invite });
+      const ready = beta ? await pinnedPage(page) : page;
+      return send(response, 200, notice ? withNotice(ready, notice) : ready, TYPES[".html"]);
     }
     if (request.method === "POST" && path === "/api/rpc") {
       return rpcCall(
@@ -886,6 +807,10 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
           user,
         ),
       );
+    }
+    if (request.method === "POST" && path === "/api/beta-invite") {
+      if (user && !user.via) await invites.answered(user.login);
+      return send(response, 204, "", "text/plain");
     }
     if (request.method === "GET" && path === "/api/products") {
       return send(response, 200, await listProducts(store));
@@ -906,12 +831,13 @@ export function createViewerServer({ store, auth = null, live = createLive(), ai
     }
     if (request.method === "GET" && rest === "/api/me") return send(response, 200, { auth: Boolean(auth), user, ai: Boolean(ai) });
     if (rest.startsWith("/api/")) return apiRoute({ book, key: product, live, ai, auth, request, response, path: rest, url, user, people, seen, makeThumb, takeShot });
-    if (request.method === "GET" && rest === "/") return send(response, 200, await viewerPage(`/${product}`), TYPES[".html"]);
+    if (request.method === "GET" && rest === "/") return send(response, 200, await viewerPage(request, `/${product}`, notice, alwaysBeta), TYPES[".html"]);
     if (request.method === "GET" && STATIC_FILES.has(rest.slice(1))) return staticRoute(response, rest.slice(1));
     return send(response, 404, { error: "not found" });
   }
 
   return createServer((request, response) => {
+    response.acceptEncoding = request.headers["accept-encoding"] ?? "";
     route(request, response).catch((error) => {
       const status = error.status ?? (/^only the author/.test(error.message) ? 403 : /^no (screen|proposal|comment|product|image)|has no version/.test(error.message) ? 404 : 400);
       send(response, status, { error: error.message });

@@ -169,6 +169,12 @@ export function createLive({ pollMs = 1500, heartbeatMs = 20000 } = {}) {
       return true;
     },
 
+    peopleIn(key) {
+      const people = new Map();
+      for (const { person } of rooms.get(key)?.clients.values() ?? []) people.set(person.login ?? person.name, { name: person.name, avatar: person.avatar });
+      return [...people.values()];
+    },
+
     emit({ key, name, data, except }) {
       const room = rooms.get(key);
       if (room) broadcast(room, name, data, except);

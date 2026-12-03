@@ -5,10 +5,12 @@ import { readFile } from "node:fs/promises";
 import { Book, MOBILE, slug } from "./book.js";
 import { bookOn, createProduct, isMulti, listProducts, productBooks } from "./products.js";
 import { capture, inspect } from "./render.js";
-import { splitAnnotations } from "../viewer/annotations.js";
-import { arrange } from "../viewer/arrange.js";
+import { splitAnnotations } from "../viewer-beta/annotations.js";
+import { arrange } from "../viewer-beta/arrange.js";
+import { BOARD_TYPES } from "../viewer-beta/board-model.js";
 import { presenceSender } from "./presence.js";
 import { readImageSource } from "./board-images.js";
+import { shootBoard } from "./board-shot.js";
 
 function text(value) {
   return { type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) };
@@ -80,7 +82,7 @@ export function fit(value, limit = TOOL_ANSWER_LIMIT) {
 
 export function buildTools(
   book,
-  { handle = "claude", render = capture, read = inspect, presence = (activity) => book.setPresence(handle, activity), shareLink = (token) => `/s/${token}/`, ask = false, loadImage = (source) => readImageSource(source, { files: !ask }) } = {},
+  { handle = "claude", render = capture, read = inspect, presence = (activity) => book.setPresence(handle, activity), shareLink = (token) => `/s/${token}/`, ask = false, loadImage = (source) => readImageSource(source, { files: !ask }), boardShot = (target, request) => shootBoard(target.store, request) } = {},
 ) {
   function announce(activity) {
     if (!presence) return;
@@ -261,7 +263,7 @@ export function buildTools(
         proposal_title: z.string().optional().describe("human title for a new proposal"),
         screen: z.string().optional().describe("id of an existing screen, or of the new one"),
         name: z.string().optional().describe("human name, required for a new screen"),
-        section: z.string().optional().describe("section of the product, required for a new screen"),
+        section: z.string().optional().describe('section of the product, required for a new screen. Name it "subject · part" ("Painel 2.0 · Relatórios"): a new section joins the page that already holds that subject'),
         route: z.string().optional(),
         html: z.string().optional().describe("the whole screen; leave out when passing edits"),
         edits: z
@@ -323,15 +325,20 @@ export function buildTools(
 
     read_board: {
       description:
-        "Read a board (a whiteboard page of this product): its sticky notes, shapes, text, connectors, sections, stamps, drawings, tables, images, links and screen cards, each with id, type, box [x, y, w, h], text, color and the id of the smallest section it sits in (in), plus the fields of its type: shape, size, bold, align, locked; a connector's from/to item ids, style, dash, start/end caps and pinned sides (fromSide/toSide); a table's rows and header; an image's stored file (image); a link's url. Fields at their default are left out (connector end arrow, start none, dash solid). Without page, lists the boards. Big boards come cut to fit: pass section (a section id) or near [x, y, w, h] to read one part.",
+        "Read a board (a whiteboard page of this product): its sticky notes, shapes, text, connectors, sections, stamps, drawings, tables, images, links and screen cards, each with id, type, box [x, y, w, h], text, color and the id of the smallest section it sits in (in), plus the fields of its type: shape, size, bold, align, locked; a connector's from/to item ids, style, dash, start/end caps and pinned sides (fromSide/toSide); a table's rows and header; an image's stored file (image); a link's url. Fields at their default are left out (connector end arrow, start none, dash solid). Without page, lists the boards. Big boards come cut to fit: pass section (a section id) or near [x, y, w, h] to read one part, or find (text, any case) / type / color to list only the matching items. To see it as a picture, call screenshot with the page.",
       input: {
         page: z.string().optional().describe("board page id or name; leave out to list the boards"),
         section: z.string().optional().describe("read only this section and what is inside it"),
         near: z.array(z.number()).length(4).optional().describe("read only what overlaps this box [x, y, w, h]"),
+        find: z.string().optional().describe("only items whose text (or table cells) has this, any case"),
+        type: z.enum(BOARD_TYPES).optional().describe("only items of this type"),
+        color: z.string().optional().describe("only items of this color"),
+        ids: z.array(z.string()).optional().describe("only these items"),
       },
-      async run({ page, section, near }) {
+      async run({ page, section, near, find, type, color, ids }) {
         if (!page) return { content: [text({ boards: await book.boards(), next: "call read_board with a page, or create_board to start one" })] };
-        const summary = await book.boardSummary({ page, section, near });
+        const where = find || type || color ? { ...(find ? { text: find } : {}), ...(type ? { type } : {}), ...(color ? { color } : {}) } : undefined;
+        const summary = await book.boardSummary({ page, section, near, where, ids });
         const box = summary.bounds;
         announce({ action: "reading", page: summary.page, ...(box ? { boardX: (box[0] + box[2]) / 2, boardY: (box[1] + box[3]) / 2 } : {}) });
         return { content: [text(fit(summary))] };
@@ -353,8 +360,10 @@ export function buildTools(
         "Change a board with a list of ops, applied in order, one at a time on the server, so people editing the same board at once never lose a change. Everyone looking at the board sees it live. Ops:\n" +
         "- add: { op: 'add', ref?, item: { type, x?, y?, w?, h?, ... } }. Leave x and y out and items are laid in rows to the right of what is on the board. ref names the new item so later ops in the same call can use it in from, to, id or ids. Types and fields:\n" +
         "  sticky: text, color, size?, bold? (a 200x200 note; its text shrinks to fit)\n" +
-        "  shape: shape (rect|rounded|ellipse|diamond|triangle|parallelogram|cylinder|hexagon|document|star), text inside, color, size?, bold?, align? (center|left)\n" +
+        "  shape: shape, text inside, color, size?, bold?, align? (center|left). Shapes: rect, rounded, ellipse, diamond, triangle, triangle-down, parallelogram, trapezoid, hexagon, pentagon, octagon, star, plus, arrow-right, arrow-left, chevron, speech (speech bubble), shield, cylinder (database), document, documents (several documents), process (predefined process), manual-input, storage (internal storage), junction (summing junction), or\n" +
         "  text: loose text; text, color, size (px), bold?, align? (left|center)\n" +
+        "  Text in sticky, shape and text items takes light markup, drawn as rich text: a line starting with '- ' is a bullet, '1. ' a numbered item, **bold**, *italic*, ~~strike~~, [label](https://...) a link (a bare https URL becomes a link too). People edit it the same way FigJam does.\n" +
+        "  code: a code block; text = the code, lang (plain|javascript|typescript|python|sql|json|html|css|bash|elixir|ruby|go|java|kotlin|swift|rust|php|c|cpp|csharp|yaml|markdown|graphql; aliases like ts, py, ex, sh work), w? (default 480). Its height follows the code, so leave h out; it shows the language and colors the syntax.\n" +
         "  connector: from, to (an item id or ref, { id, side: n|s|e|w } to pin the side it leaves or enters, or { x, y }), text = label, style (straight|elbow|curved, default straight), dash (solid|dashed), start and end (none|arrow; end defaults to arrow)\n" +
         "  table: rows [[cell, ...], ...] (up to 30 rows by 12 columns), header (default true: first row bold and tinted), widths? (px per column), color = header tint, size?, bold?. People edit a cell by double-clicking it.\n" +
         "  image: image = a local file path, an https URL or base64 (PNG, JPEG, WebP or GIF, up to 8 MB); it is stored with the board and read_board shows the stored file; text = alt text, always say what the picture shows; w or h alone keeps its proportions\n" +
@@ -362,12 +371,17 @@ export function buildTools(
         "  section: text = name; a titled frame that groups what sits inside it\n" +
         "  stamp: stamp (plus1|heart|check); screen: screen id, version? (a card that opens a real screen); path: points [[x,y],...] relative to x,y, marker: true for highlighter\n" +
         "  Any item takes locked: true, so people cannot move, resize or delete it by mouse or keyboard (they unlock it from its menu).\n" +
-        "- update: { op: 'update', id, set: { any field above } }; set.image replaces an image's picture.\n" +
-        "- move: { op: 'move', id, x, y } or { op: 'move', id, dx, dy }\n" +
+        "Every op below that takes id also takes ids (a list) or where { type?, color?, shape?, text? (any case, matches the code of a code block too), in? (a section id) } to change many items at once, like recoloring every yellow sticky in a section.\n" +
+        "- update: { op: 'update', id | ids | where, set: { any field above } }; set.image replaces an image's picture.\n" +
+        "- move: { op: 'move', id | ids | where, x, y } puts the group's top-left there, or { ..., dx, dy } shifts it. A section carries what sits inside it (contents: false moves only the frame).\n" +
+        "- duplicate: { op: 'duplicate', id | ids | where, dx?, dy?, ref? } copies items (a section with its contents) and the connectors between them, 40px down and right unless dx/dy say otherwise; copies come back old id -> new id.\n" +
         "- connect: { op: 'connect', from, to, text?, style?, dash?, start?, end? } draws an arrow between two items; it follows them when they move.\n" +
-        "- group: { op: 'group', name, ids, color?, x?, y? } makes a section named name and lays those items in a grid inside it (use it to cluster notes by theme).\n" +
-        "- diagram: { op: 'diagram', mermaid, name?, x?, y?, color?, ref? } draws a Mermaid flowchart as shapes, elbow connectors and sections, laid out in ranks in its direction. Supported: flowchart or graph with TD, TB, LR, RL or BT; nodes A[box], A(rounded), A([rounded]), A((circle)), A{decision}, A[(database)], A[/input/], A{{hexagon}}; edges -->, ---, -.->, ==> with |label| or -- label -->; A & B --> C; subgraph title ... end becomes a section; %% comments. name wraps the diagram in a section (ref names it); color tints every node; node ids come back in refs. Other Mermaid diagrams are refused.\n" +
-        "- delete: { op: 'delete', id } (connectors to it go too); front / back: { op, id } changes stacking.\n" +
+        "- group: { op: 'group', name, ids, color?, x?, y? } makes a section named name and lays those items in a grid inside it (use it to cluster notes by theme). With section: id instead of name, it puts the items into that existing section, below what is there, and grows it.\n" +
+        "- fit: { op: 'fit', id, padding? } resizes a section to wrap what sits inside it.\n" +
+        "- align: { op: 'align', ids, to: left|center|right|top|middle|bottom }; distribute: { op: 'distribute', ids, axis: x|y, gap? } spaces them evenly (or gap px apart); tidy: { op: 'tidy', ids, columns?, gap?, x?, y? } lays them in a neat grid in reading order.\n" +
+        "- replace: { op: 'replace', find, with, ids? | where?, case? } swaps text in every item (and table cell) of the board or of the chosen items; any case unless case: true.\n" +
+        "- diagram: { op: 'diagram', mermaid, name?, x?, y?, color?, ref? } draws Mermaid as real board items: flowchart/graph (TD, TB, LR, RL, BT; nodes A[box], A(rounded), A([rounded]), A((circle)), A{decision}, A[(database)], A[/input/], A{{hexagon}}; edges -->, ---, -.->, ==> with |label| or -- label -->; A & B --> C; subgraph ... end becomes a section), sequenceDiagram (participants, lifelines, messages, notes, loop/alt/opt blocks), stateDiagram-v2 (states, [*], composite states, choice), erDiagram (one table per entity, relationships with cardinality), gantt (dateFormat YYYY-MM-DD; sections, after, durations, done/active/crit/milestone) and mindmap. name wraps the drawing in a section (ref names it); color tints its shapes; item refs come back in refs. Other Mermaid types are refused.\n" +
+        "- delete: { op: 'delete', id | ids | where } (connectors to them go too; a section's contents stay unless contents: true); front / back: { op, id | ids } changes stacking.\n" +
         "Colors for sticky, shape, section and table: yellow, orange, pink, violet, blue, teal, green, gray; for text, connector and path: ink, red, orange, green, blue, violet. For a flowchart, prefer the diagram op. By hand, draw one shape per step about 260px apart (rounded for start and end, diamond for a decision, rect for a screen or action, cylinder for data, parallelogram for input) and connect them with style elbow; label decision branches. To turn a flow into real screens, draw them with write_screen in one proposal, then add screen cards next to the steps.",
       input: {
         page: z.string().describe("board page id or name, from read_board"),
@@ -397,6 +411,8 @@ export function buildTools(
                 changed: result.ops.filter((op) => op.op === "update").length,
                 deleted: result.ops.filter((op) => op.op === "delete").map((op) => op.id),
                 refs: result.refs,
+                ...(result.copies && Object.keys(result.copies).length ? { copies: result.copies } : {}),
+                next: "call screenshot with this page to see it",
               }),
             ),
           ],
@@ -405,13 +421,29 @@ export function buildTools(
     },
 
     screenshot: {
-      description: "Take the screenshot of a screen version, at its own size or at phone width, to check how it looks.",
+      description:
+        "See how something looks. With screen: the screenshot of a screen version, at its own size or at phone width. With page: a picture of a board (or part of it) drawn exactly as people see it, to check your board work the way you would look at it: pass section (a section id), near [x, y, w, h], ids (items to frame) or find (text) to frame one part; without them the whole board. Take one after a big write_board change and fix overlaps, cut text or crossing lines before you say it is done.",
       input: {
-        screen: z.string(),
+        screen: z.string().optional().describe("screen id; leave out when you pass page"),
         version: z.number().int().positive().optional(),
         mobile: z.boolean().optional(),
+        page: z.string().optional().describe("board page id or name, to picture a board instead of a screen"),
+        section: z.string().optional().describe("with page: frame this section"),
+        near: z.array(z.number()).length(4).optional().describe("with page: frame this box [x, y, w, h]"),
+        ids: z.array(z.string()).optional().describe("with page: frame these items"),
+        find: z.string().optional().describe("with page: frame the items whose text has this"),
       },
-      async run({ screen, version, mobile = false }) {
+      async run({ screen, version, mobile = false, page, section, near, ids, find }) {
+        if (page) {
+          const where = find ? { text: find } : undefined;
+          const summary = await book.boardSummary({ page, section, near, ids, where });
+          if (!summary.bounds) throw new Error(find || ids || section || near ? "nothing on this board matches; call read_board to see what is there" : "this board is empty; draw on it with write_board first");
+          const [left, top, right, bottom] = near ? [near[0], near[1], near[0] + near[2], near[1] + near[3]] : summary.bounds;
+          announce({ action: "checking", page: summary.page, boardX: (left + right) / 2, boardY: (top + bottom) / 2 });
+          const shot = await boardShot(book, { page: summary.page, bounds: [left, top, right, bottom] });
+          return { content: [text({ page: summary.page, frame: [left, top, right - left, bottom - top], items: summary.count, picture: [shot.width, shot.height] }), image(shot.png)] };
+        }
+        if (!screen) throw new Error("pass screen to see a screen, or page to see a board");
         const meta = await book.screen(screen);
         const chosen = pickVersion(meta, version);
         announce({ action: "checking", screen, version: chosen });
