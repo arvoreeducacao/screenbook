@@ -21,6 +21,7 @@ test("the health check still answers", async () => {
 test("nothing can be written any more", async () => {
   const answer = await fetch(`${base}/crm/api/rpc`, { method: "POST", body: "{}" });
   assert.equal(answer.status, 410);
+  assert.match((await answer.json()).error, /^The screens moved to https:\/\/drive\.example\.com\/screenbook\//);
 });
 
 test("a bad target is refused when the server starts", () => {
