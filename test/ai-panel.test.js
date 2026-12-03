@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expandCommand, formatReply, mentionsIn, modelChoices, trailSummary } from "../viewer/ai.js";
+import { expandCommand, formatReply, mentionsIn, modelChoices, safeLink, trailSummary } from "../viewer/ai.js";
 
 test("a slash command turns into the full request and keeps what the person added", () => {
   const variation = expandCommand("/variation more compact");
@@ -31,4 +31,14 @@ test("a host can offer its own models, each with a name and a hint, and the buil
   ]);
   assert.deepEqual(modelChoices({ models: ["opus", "haiku"] }).map((entry) => entry.name), ["Opus", "Haiku"]);
   assert.equal(modelChoices(null).length, 3);
+  assert.deepEqual(modelChoices({ models: [{ name: "No id" }, null, "", { id: "conn_3|ok", name: "Ok" }] }).map((entry) => entry.id), ["conn_3|ok"]);
+});
+
+test("the host's links only open a page of the host or a web address", () => {
+  assert.equal(safeLink("/settings/ai"), "/settings/ai");
+  assert.equal(safeLink("https://northwind.example.com/settings"), "https://northwind.example.com/settings");
+  assert.equal(safeLink("javascript:alert(1)"), "/");
+  assert.equal(safeLink("//evil.example.com"), "/");
+  assert.equal(safeLink("/\\evil.example.com"), "/");
+  assert.equal(safeLink(undefined), "/");
 });

@@ -120,9 +120,21 @@ export function formatReply(text) {
 }
 
 export function modelChoices(status) {
-  return (status?.models ?? Object.keys(MODEL_INFO)).map((entry) =>
-    typeof entry === "object" && entry ? { id: String(entry.id), name: String(entry.name ?? entry.id), hint: String(entry.hint ?? "") } : { id: entry, name: MODEL_INFO[entry]?.name ?? entry, hint: MODEL_INFO[entry] ? t(MODEL_INFO[entry].hint) : "" },
-  );
+  return (status?.models ?? Object.keys(MODEL_INFO)).flatMap((entry) => {
+    if (entry && typeof entry === "object") return typeof entry.id === "string" && entry.id ? [{ id: entry.id, name: String(entry.name ?? entry.id), hint: String(entry.hint ?? "") }] : [];
+    return typeof entry === "string" && entry ? [{ id: entry, name: MODEL_INFO[entry]?.name ?? entry, hint: MODEL_INFO[entry] ? t(MODEL_INFO[entry].hint) : "" }] : [];
+  });
+}
+
+export function safeLink(target) {
+  const text = String(target ?? "");
+  if (/^\/(?![\/\\])/.test(text)) return text;
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "/";
+  } catch {
+    return "/";
+  }
 }
 
 export function contextOf(state) {
@@ -434,7 +446,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
         <div class="ai-badge">${SPARK}</div>
         <h3>${escapeHtml(texts.connectTitle)}</h3>
         <p>${escapeHtml(texts.connectBody)}</p>
-        <a class="btn primary" href="${escapeHtml(ai.status.connectPath ?? "/")}" target="_top">${escapeHtml(texts.connectButton)}</a>
+        <a class="btn primary" href="${escapeHtml(safeLink(ai.status.connectPath))}" target="_top">${escapeHtml(texts.connectButton)}</a>
       </div>`;
     }
     if (ai.login?.url) {
@@ -512,7 +524,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
     if (!ai.menu) return "";
     const title = ai.menu.kind === "models" ? t("Model") : ai.menu.kind === "slash" ? t("Commands") : t("Cite");
     const active = Math.min(ai.menu.active ?? 0, Math.max(0, items.length - 1));
-    const foot = ai.menu.kind !== "models" ? "" : ai.status?.texts ? (ai.status.texts.manageModels ? `<div class="ai-menu-foot"><a class="ai-link" href="${escapeHtml(ai.status.connectPath ?? "/")}" target="_top">${escapeHtml(ai.status.texts.manageModels)}</a></div>` : "") : `<div class="ai-menu-foot">${ai.status?.account ? `${escapeHtml(ai.status.account)} · ` : ""}<button type="button" class="ai-link" data-ai="logout">${t("disconnect")}</button></div>`;
+    const foot = ai.menu.kind !== "models" ? "" : ai.status?.texts ? (ai.status.texts.manageModels ? `<div class="ai-menu-foot"><a class="ai-link" href="${escapeHtml(safeLink(ai.status.connectPath))}" target="_top">${escapeHtml(ai.status.texts.manageModels)}</a></div>` : "") : `<div class="ai-menu-foot">${ai.status?.account ? `${escapeHtml(ai.status.account)} · ` : ""}<button type="button" class="ai-link" data-ai="logout">${t("disconnect")}</button></div>`;
     return `<div class="ai-menu ${ai.menu.kind}" role="menu"><div class="ai-menu-title">${title}</div>${
       items.length
         ? items.map((item, at) => `<button type="button" role="menuitem" class="ai-menu-item${at === active ? " active" : ""}${item.piece ? " piece" : ""}" data-pick="${escapeHtml(item.id)}"><span class="ai-menu-l">${escapeHtml(item.label)}</span><span class="ai-menu-h">${escapeHtml(item.hint)}</span>${item.on ? `<span class="ai-menu-on">${ICONS.check}</span>` : ""}</button>`).join("")
