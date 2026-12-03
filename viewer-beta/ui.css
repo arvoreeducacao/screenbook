@@ -243,8 +243,8 @@ body:has(#inspector:not([hidden])) .minimap { display: none; }
 .ov-top { height: 44px; gap: 8px; padding: 0 8px 0 6px; background: var(--surface); }
 .ov-top .icon-btn { width: 28px; height: 28px; }
 .ov-title { flex-direction: row; align-items: baseline; gap: 8px; min-width: 0; }
-.ov-title b { white-space: nowrap; }
-.ov-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-title b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-title span { flex-shrink: 1000; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-top .seg { flex: none; }
 .ov-panel { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
 .ov-panel .ov-side { border-left: 0; }

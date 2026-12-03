@@ -3501,10 +3501,14 @@ function renderOverlay() {
   const screen = screenById(overlay.screenId);
   const entry = versionEntry(screen, overlay.version);
   const proposal = proposalOfVersion(screen.id, overlay.version);
-  $("#ov-name").textContent = `${screen.number} · ${screen.name}`;
-  $("#ov-meta").textContent = `${screen.route ?? ""}${screen.route ? " · " : ""}v${overlay.version} · ${entry.by} · ${timeAgo(entry.at)}${
+  const overlayName = $("#ov-name");
+  overlayName.textContent = `${screen.number} · ${screen.name}`;
+  overlayName.title = overlayName.textContent;
+  const overlayMeta = $("#ov-meta");
+  overlayMeta.textContent = `${screen.route ?? ""}${screen.route ? " · " : ""}v${overlay.version} · ${entry.by} · ${timeAgo(entry.at)}${
     screen.official === overlay.version ? ` · ${t("Production")}` : proposal ? ` · ${t("proposal {title}", { title: proposal.title })}` : ""
   }`;
+  overlayMeta.title = overlayMeta.textContent;
   const versions = $("#ov-versions");
   versions.classList.toggle("single", screen.versions.length < 2);
   versions.innerHTML = screen.versions
