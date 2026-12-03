@@ -35,7 +35,7 @@ export function createTabs({ base, state, bar, menu, closeMenu, api, post, ensur
   const addButton = document.getElementById("page-add");
   const hosted = document.querySelector('meta[name="screenbook-products"]')?.content === "off";
   const product = hosted ? "" : base.replace(/^\//, "");
-  const pageKey = `screenbook.page.${product || "_"}`;
+  const pageKey = `screenbook.page.${hosted ? base : product || "_"}`;
   let products = null;
   let renaming = null;
   let revealed = null;
