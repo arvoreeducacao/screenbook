@@ -15,12 +15,14 @@ export const STATIC_TYPES = {
   ".svg": "image/svg+xml",
 };
 
+export const HOST_CAPABILITIES = ["edit", "comment"];
+
 export const STATIC_FILES = new Set([
   "style.css", "app.js", "i18n.js", "i18n-pt.js", "live.js", "proposal.js", "annotations.js", "arrange.js", "pages.js",
   "tabs.js", "layers.js", "components.js", "menu.js", "zoom.js", "palette.js", "stickies.js", "ai.js", "logo.svg",
   "board.js", "board-model.js", "board.css", "ui.css", "shell.js", "devmode.css", "home.css", "home.js", "inspect.js",
   "history.js", "present.js", "export.js", "edit.js", "edit-ops.js", "edit.css", "flow.js", "mentions.js", "shot.js",
-  "card-frames.js", "attachments.js",
+  "card-frames.js", "attachments.js", "host-access.js",
 ]);
 
 function escapeHtml(text) {
@@ -55,13 +57,19 @@ const EXTERNAL_FONTS = /\s*<link rel="(?:preconnect|stylesheet)" href="https:\/\
 const HOME_LINK = /(<a class="(?:tb|sb)-home") href="\/"/g;
 const betaFolder = () => BETA_PREFIX.slice(1);
 
-export async function viewerForHost({ cookie = "", base, assets, home, head = "", notice = null }) {
+function capabilitiesMeta(capabilities) {
+  if (!Array.isArray(capabilities)) return "";
+  const known = [...new Set(capabilities)].filter((capability) => HOST_CAPABILITIES.includes(capability));
+  return `  <meta name="screenbook-capabilities" content="${known.join(" ")}">\n`;
+}
+
+export async function viewerForHost({ cookie = "", base, assets, home, head = "", notice = null, capabilities = null }) {
   const prefix = assets.endsWith("/") ? assets : `${assets}/`;
   const beta = wantsBeta({ headers: { cookie } });
   const page = beta
     ? await betaPage({ base, notice, assets: `${prefix}${betaFolder()}` })
     : await viewerPage({ base, assets: prefix, notice });
-  const meta = `  <meta name="screenbook-home" content="${escapeHtml(home)}">\n  <meta name="screenbook-products" content="off">\n${head}`;
+  const meta = `  <meta name="screenbook-home" content="${escapeHtml(home)}">\n  <meta name="screenbook-products" content="off">\n${capabilitiesMeta(capabilities)}${head}`;
   const html = page
     .replace(EXTERNAL_FONTS, "")
     .replace(HOME_LINK, (whole, link) => `${link} href="${escapeHtml(home)}" target="_top"`)

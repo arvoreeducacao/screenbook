@@ -27,7 +27,7 @@ export function shotStamp(state, screen, version) {
   return shotStampOf(shownParts(state, screen, version), entry?.at);
 }
 
-export function createComponents({ base, state, list, api, post, ensureName, toast, refresh, openScreen, askAi }) {
+export function createComponents({ base, state, list, api, post, ensureName, toast, refresh, openScreen, askAi, readOnly = () => false }) {
   let items = null;
   let loading = null;
   let view = null;
@@ -51,7 +51,7 @@ export function createComponents({ base, state, list, api, post, ensureName, toa
   }
 
   function loose(item) {
-    return `<div class="cp-loose"><span class="sb-name">${escapeHtml(item.name)}</span><button class="sb-link" data-link="${escapeHtml(item.id)}">${t("link copies")}</button></div>`;
+    return `<div class="cp-loose"><span class="sb-name">${escapeHtml(item.name)}</span>${readOnly() ? "" : `<button class="sb-link" data-link="${escapeHtml(item.id)}">${t("link copies")}</button>`}</div>`;
   }
 
   function renderList() {
@@ -108,7 +108,7 @@ export function createComponents({ base, state, list, api, post, ensureName, toa
     const status = row.outdated
       ? `<span class="cp-tag warn">v${row.shown} → v${row.latest}</span>`
       : row.official ? `<span class="cp-tag live">${t("official")} · v${row.shown}</span>` : `<span class="cp-tag prop">${t("proposal")} · v${row.shown}</span>`;
-    const actions = row.outdated
+    const actions = row.outdated && !readOnly()
       ? `<span class="cp-actions"><button class="btn sm approve" data-update="${escapeHtml(row.screen)}">${t("Update to v{v}", { v: row.latest })}</button><button class="btn sm" data-keep="${escapeHtml(row.screen)}">${t("Keep v{v}", { v: row.shown })}</button></span>`
       : "";
     return `<li class="cp-use${row.outdated ? " outdated" : ""}"><button class="cp-thumb" data-screen="${escapeHtml(row.screen)}" data-version="${row.version}"><img src="${base}/api/screens/${escapeHtml(row.screen)}/v${row.version}.thumb.webp?p=${row.shown}" alt="" loading="lazy"></button><span class="cp-use-text"><b>${row.number ?? ""} ${escapeHtml(row.name)}</b>${status}</span>${actions}</li>`;
@@ -136,7 +136,7 @@ export function createComponents({ base, state, list, api, post, ensureName, toa
             <dt><span class="cp-tag live">${data.official}</span></dt><dd>${t("official screens keep the version they were approved with")}</dd>
             ${waiting.length ? `<dt><span class="cp-tag warn">${waiting.length}</span></dt><dd>${t("official screens wait for the newest version")}</dd>` : ""}
           </dl>
-          ${askAi ? `<form class="cp-ask" data-ask><input name="change" autocomplete="off" placeholder="${escapeHtml(t("What should change in {name}?", { name: data.name }))}"><button class="btn sm primary">${t("Ask the AI")}</button></form>` : ""}
+          ${askAi && !readOnly() ? `<form class="cp-ask" data-ask><input name="change" autocomplete="off" placeholder="${escapeHtml(t("What should change in {name}?", { name: data.name }))}"><button class="btn sm primary">${t("Ask the AI")}</button></form>` : ""}
           <h3>${t("Versions")}</h3>
           <ol class="cp-versions">${versions
             .map((entry) => `<li><button class="${entry.v === data.version ? "on" : ""}" data-version-pick="${entry.v}"><b>v${entry.v}</b><span>${escapeHtml(entry.note ?? "")}</span><small>${escapeHtml(entry.by ?? t("before versions"))}${entry.at ? ` · ${timeAgo(entry.at)}` : ""}</small></button></li>`)

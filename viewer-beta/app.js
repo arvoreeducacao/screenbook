@@ -24,6 +24,7 @@ import { createStickies } from "./stickies.js";
 import { startAi } from "./ai.js";
 import { lang, t, translateDom } from "./i18n.js";
 import { openMenu } from "./menu.js";
+import { mayChangeSticky, readHostAccess } from "./host-access.js";
 import { IMAGES_PER_COMMENT, IMAGE_TYPES, base64Of, fitImage, imagesFrom } from "./attachments.js";
 import { LOCAL_LOGIN, attachMentionPicker, chatHandlesIn, closeMentionPicker, fold, handlesIn, initials, peopleMap, photoHtml, photoOf, replaceHandles, tagsLogin, watchPhotos } from "./mentions.js";
 
@@ -190,6 +191,15 @@ function patch(path, body) {
 let signedIn = null;
 let shared = null;
 let localMode = false;
+const hostAccess = readHostAccess(document);
+
+function cannotEdit() {
+  return Boolean(shared) || !hostAccess.edit;
+}
+
+function cannotComment() {
+  return Boolean(shared) || !hostAccess.comment;
+}
 
 function myLogin() {
   return signedIn?.login ?? (localMode ? LOCAL_LOGIN : null);
@@ -417,7 +427,7 @@ function proposalShareLinks(proposal) {
 }
 
 function proposalActions(proposal) {
-  if (shared) return "";
+  if (cannotEdit()) return "";
   if (proposal.status === "archived") return `<button class="btn sm" data-restore-proposal="${escapeHtml(proposal.id)}">${t("Restore")}</button>`;
   if (isClosed(proposal)) return "";
   const pending = pendingScreens(proposal).length;
@@ -2402,11 +2412,11 @@ function renderArchived() {
   if (!open) return;
   const proposalItems = proposals.map((proposal) => {
     const on = state.focus === proposal.id;
-    return `<button class="sb-item proposal${on ? " on" : ""}" data-archived-proposal="${escapeHtml(proposal.id)}" aria-pressed="${on}"><i class="dot archived"></i><span class="sb-text"><span class="sb-name">${escapeHtml(proposal.title)}</span><span class="sb-meta">${escapeHtml(archivedMeta(proposal.archived))}</span>${archivedReason(proposal.archived)}</span></button><div class="sb-row-actions"><button class="sb-link" data-restore-proposal="${escapeHtml(proposal.id)}">${t("Restore")}</button></div>`;
+    return `<button class="sb-item proposal${on ? " on" : ""}" data-archived-proposal="${escapeHtml(proposal.id)}" aria-pressed="${on}"><i class="dot archived"></i><span class="sb-text"><span class="sb-name">${escapeHtml(proposal.title)}</span><span class="sb-meta">${escapeHtml(archivedMeta(proposal.archived))}</span>${archivedReason(proposal.archived)}</span></button>${cannotEdit() ? "" : `<div class="sb-row-actions"><button class="sb-link" data-restore-proposal="${escapeHtml(proposal.id)}">${t("Restore")}</button></div>`}`;
   });
   const screenItems = screens.map((screen) => {
     const link = screen.version ? `<a class="sb-link" href="${BASE}/api/screens/${encodeURIComponent(screen.id)}/v${Number(screen.version)}.html" target="_blank" rel="noopener">${t("Open screen")}</a>` : "";
-    return `<div class="sb-item"><i class="dot archived"></i><span class="sb-text"><span class="sb-name">${t("Screen {number} · {name}", { number: escapeHtml(String(screen.number ?? "")), name: escapeHtml(screen.name) })}</span><span class="sb-meta">${escapeHtml(archivedMeta(screen))}</span>${archivedReason(screen)}</span></div><div class="sb-row-actions">${link}<button class="sb-link" data-restore-screen="${escapeHtml(screen.id)}">${t("Restore")}</button></div>`;
+    return `<div class="sb-item"><i class="dot archived"></i><span class="sb-text"><span class="sb-name">${t("Screen {number} · {name}", { number: escapeHtml(String(screen.number ?? "")), name: escapeHtml(screen.name) })}</span><span class="sb-meta">${escapeHtml(archivedMeta(screen))}</span>${archivedReason(screen)}</span></div><div class="sb-row-actions">${link}${cannotEdit() ? "" : `<button class="sb-link" data-restore-screen="${escapeHtml(screen.id)}">${t("Restore")}</button>`}</div>`;
   });
   list.innerHTML = proposalItems.join("") + screenItems.join("");
   list.querySelectorAll("[data-archived-proposal]").forEach((button) => {
@@ -2737,8 +2747,8 @@ function select(item) {
   const comments = state.data.comments[item.screen.id] ?? 0;
   const base = compareBase(item.screen, item.version);
   const actions = [
-    !shared && decision?.action === "approve" ? `<button type="button" class="btn block" data-act="approve">${t("Approve screen")}</button>` : "",
-    !shared && decision?.action === "undo" ? `<button type="button" class="btn block ghost" data-act="undo">${t("Undo approval")}</button>` : "",
+    !cannotEdit() && decision?.action === "approve" ? `<button type="button" class="btn block" data-act="approve">${t("Approve screen")}</button>` : "",
+    !cannotEdit() && decision?.action === "undo" ? `<button type="button" class="btn block ghost" data-act="undo">${t("Undo approval")}</button>` : "",
     base ? `<button type="button" class="btn block" data-act="compare">${escapeHtml(compareLabel(base))}</button>` : "",
   ].join("");
   inspector.innerHTML = `
@@ -2826,7 +2836,7 @@ function renderFrameBar() {
     bar.hidden = true;
     return;
   }
-  const decision = shared ? null : decisionFor(item);
+  const decision = cannotEdit() ? null : decisionFor(item);
   const base = compareBase(item.screen, item.version);
   bar.innerHTML = `${
     decision?.action === "approve" ? `<button class="btn sm approve" data-bar="approve">${t("✓ Approve this screen")}</button>` : ""
@@ -3537,7 +3547,7 @@ function renderOverlay() {
   $("#ov-comment").classList.toggle("on", overlay.commenting);
   $("#ov-comment").textContent = overlay.commenting ? t("Commenting: click a piece") : t("Comment");
   const approveButton = $("#ov-approve");
-  approveButton.hidden = Boolean(shared) || !(proposal && !isClosed(proposal) && pendingScreens(proposal).includes(screen.id) && screen.official !== overlay.version);
+  approveButton.hidden = cannotEdit() || !(proposal && !isClosed(proposal) && pendingScreens(proposal).includes(screen.id) && screen.official !== overlay.version);
   approveButton.onclick = async () => {
     await approveScreen(proposal, screen);
     renderOverlay();
@@ -3588,12 +3598,12 @@ const editing = createEditing({
   canEdit: () => {
     const overlay = state.overlay;
     const screen = overlay && screenById(overlay.screenId);
-    return Boolean(screen && !shared && !overlay.compare && !closedVersion(screen, overlay.version, state.data.proposals));
+    return Boolean(screen && !cannotEdit() && !overlay.compare && !closedVersion(screen, overlay.version, state.data.proposals));
   },
   lockedReason: () => {
     const overlay = state.overlay;
     const screen = overlay && screenById(overlay.screenId);
-    if (!screen || shared || !closedVersion(screen, overlay.version, state.data.proposals)) return null;
+    if (!screen || cannotEdit() || !closedVersion(screen, overlay.version, state.data.proposals)) return null;
     return t("This version belongs to a closed proposal and is read-only. To change it, open the official version.");
   },
   escapeHtml,
@@ -3640,7 +3650,7 @@ const inspector = createInspector({
   onEscape: () => closeOverlay(),
 });
 
-const versionHistory = createHistory({ base: BASE, escapeHtml, timeAgo, frameUrl, shared: () => Boolean(shared) });
+const versionHistory = createHistory({ base: BASE, escapeHtml, timeAgo, frameUrl, shared: cannotEdit });
 
 const presenter = createPresenter({
   data: () => state.data,
@@ -4006,7 +4016,7 @@ const proto = createProto({
     if (document.body.classList.contains("left-closed") && item) select(item);
     document.querySelector('#rp-tabs [data-rp="proto"]')?.click();
   },
-  canShare: () => !shared,
+  canShare: () => !cannotEdit(),
   linesOn: () => document.body.classList.contains("proto-on"),
 });
 document.addEventListener("sb-right", () => proto.repaint());
@@ -4051,7 +4061,7 @@ const tabs = createTabs({
   ensureName,
   refresh,
   toast,
-  readOnly: () => Boolean(shared),
+  readOnly: cannotEdit,
   shownBySection,
   showEverything,
   onChange: ({ fit: refit }) => {
@@ -4064,6 +4074,7 @@ const tabs = createTabs({
 const components = createComponents({
   base: BASE,
   state,
+  readOnly: cannotEdit,
   list: $("#components-group"),
   api,
   post,
@@ -4140,9 +4151,9 @@ const palette = createPalette({
         document.querySelector(`#views [data-view="${state.view === "flow" ? "canvas" : "flow"}"]`)?.click();
       },
     },
-    ...(shared ? [] : [{ label: t("New page"), run: () => tabs.createPage("screens") }, { label: t("New board"), run: () => tabs.createPage("board") }, { label: t("Rename this page"), run: tabs.renameCurrent }]),
+    ...(cannotEdit() ? [] : [{ label: t("New page"), run: () => tabs.createPage("screens") }, { label: t("New board"), run: () => tabs.createPage("board") }, { label: t("Rename this page"), run: tabs.renameCurrent }]),
     { label: t("Comment"), keys: "C", run: () => setTool("comment") },
-    ...(shared ? [] : [{ label: t("Sticky note"), keys: "N", run: () => setTool("sticky") }]),
+    ...(cannotComment() ? [] : [{ label: t("Sticky note"), keys: "N", run: () => setTool("sticky") }]),
     ...(board.active() || phone() ? [] : [{ label: t(dev.on ? "Leave Dev Mode" : "Dev Mode"), keys: "Shift+D", run: () => setDev(!dev.on) }]),
     { label: state.showAnnotations ? t("Hide AI notes") : t("Show AI notes"), run: () => setAnnotationsShown(!state.showAnnotations) },
     ...(state.selected ? [{ label: t("Present from {name}", { name: state.selected.screen.name }), run: () => startPresenting(state.selected.screen.id, state.selected.version) }] : []),
@@ -4166,7 +4177,7 @@ const board = createBoard({
   openScreen: (screenId, version) => openOverlay(screenId, version),
   zoomTo,
   applyTransform: () => applyTransform(),
-  readOnly: () => Boolean(shared),
+  readOnly: cannotEdit,
   menu: $("#frame-menu"),
   closeMenu: closeFrameMenu,
   onChange: () => layers.render(),
@@ -4193,7 +4204,8 @@ const stickies = createStickies({
   ensureName,
   refresh,
   toast,
-  readOnly: () => Boolean(shared),
+  readOnly: cannotComment,
+  canChange: (sticky) => !shared && mayChangeSticky(sticky, { access: hostAccess, login: myLogin() }),
   setTool,
   menu: $("#frame-menu"),
   closeMenu: closeFrameMenu,
@@ -4403,7 +4415,7 @@ $("#present-btn").addEventListener("click", () => {
   startPresenting(item.screen.id, item.version);
 });
 $("#share-btn").addEventListener("click", async () => {
-  if (state.focus && state.focus !== "all" && !shared) return shareProposal(state.focus);
+  if (state.focus && state.focus !== "all" && !cannotEdit()) return shareProposal(state.focus);
   try {
     await navigator.clipboard.writeText(location.href);
     toast(t("Link to this page copied."));
@@ -4422,7 +4434,7 @@ $("#file-menu").addEventListener("click", (event) => {
       { label: t("Actions…"), keys: "Mod+K", run: () => palette.open() },
       null,
       { label: t("All products"), run: goHome },
-      ...(shared ? [] : [{ label: t("Rename page"), run: () => tabs.renameCurrent() }]),
+      ...(cannotEdit() ? [] : [{ label: t("Rename page"), run: () => tabs.renameCurrent() }]),
       null,
       { label: t("Keyboard shortcuts"), keys: "?", run: () => palette.shortcuts() },
       { label: document.documentElement.dataset.theme === "dark" ? t("Light theme") : t("Dark theme"), run: () => $("#theme").click() },
@@ -4586,6 +4598,8 @@ signedIn = me.user ?? null;
 shared = me.share ?? null;
 localMode = !me.auth && !shared;
 document.body.classList.toggle("shared", Boolean(shared));
+document.body.classList.toggle("no-edit", !hostAccess.edit);
+document.body.classList.toggle("no-comment", !hostAccess.comment);
 renderMe();
 loadPeople();
 tabs.start();
@@ -4649,7 +4663,7 @@ if (live) {
   live.listen("board-preview", board.previewed);
   live.listen("snapshot", board.reconnected);
 }
-if (me.ai && !shared) {
+if (me.ai && !cannotEdit()) {
   aiPanel = startAi({
     base: BASE,
     state,
