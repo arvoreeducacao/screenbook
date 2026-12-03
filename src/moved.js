@@ -9,6 +9,11 @@ export function movedAddress(to, asked) {
 export function createMovedServer({ to }) {
   if (!["http:", "https:"].includes(new URL(to).protocol)) throw new Error("SCREENBOOK_MOVED_TO must be an http or https address");
   return createServer((request, response) => {
+    if (request.url === "/healthz") {
+      response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      response.end("ok\n");
+      return;
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(410, { "content-type": "text/plain; charset=utf-8" });
       response.end(`The screens moved to ${to}\n`);

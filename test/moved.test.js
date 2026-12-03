@@ -14,6 +14,10 @@ test("an old address points at the same product, proposal and screen in the new 
   assert.equal(movedAddress("https://drive.example.com/screenbook", "/"), "https://drive.example.com/screenbook/");
 });
 
+test("the health check still answers", async () => {
+  assert.equal((await fetch(`${base}/healthz`)).status, 200);
+});
+
 test("nothing can be written any more", async () => {
   const answer = await fetch(`${base}/crm/api/rpc`, { method: "POST", body: "{}" });
   assert.equal(answer.status, 410);
