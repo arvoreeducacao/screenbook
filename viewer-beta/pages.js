@@ -18,8 +18,12 @@ function fold(text) {
     .toLowerCase();
 }
 
+export function subjectTitle(name) {
+  return String(name ?? "").split(SUBJECT_END)[0].trim();
+}
+
 export function subjectOf(name) {
-  return fold(String(name ?? "").split(SUBJECT_END)[0]);
+  return fold(subjectTitle(name));
 }
 
 function pageOfSubject(pages, names, name) {

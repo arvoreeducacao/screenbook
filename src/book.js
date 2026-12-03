@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { showsVersion } from "../viewer-beta/proposal.js";
 import { isAnnotation, splitAnnotations } from "../viewer-beta/annotations.js";
 import { arrange, baseOf } from "../viewer-beta/arrange.js";
-import { homePage, isBoard, pagesOf } from "../viewer-beta/pages.js";
+import { FIRST_PAGE, homePage, isBoard, pagesOf, subjectOf, subjectTitle } from "../viewer-beta/pages.js";
 import { translate } from "../viewer-beta/i18n.js";
 import { IMAGE_FILE, emptyBoard, expandOps, nearFilter, summarize } from "../viewer-beta/board-model.js";
 import { BOARD_IMAGES_PER_CALL_BYTES, checkedImage, fittedSize, imageBytesOf } from "./board-images.js";
@@ -24,6 +24,43 @@ export function slug(text) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+function storedPages(pages) {
+  return pages.map(({ id, name, kind, sections }) => (kind === "board" ? { id, name, kind, sections: [] } : { id, name, sections }));
+}
+
+function pageOfSubject(pages, names, subject) {
+  const screenPages = pages.filter((page) => !isBoard(page));
+  const sharing = screenPages
+    .map((page) => ({ page, count: page.sections.filter((id) => subjectOf(names.get(id)) === subject).length }))
+    .filter((entry) => entry.count)
+    .sort((a, b) => b.count - a.count)[0];
+  return sharing?.page ?? screenPages.find((page) => subjectOf(page.name) === subject) ?? null;
+}
+
+export function pagesWithNewSection(project, section) {
+  const others = (project.sections ?? []).filter((entry) => entry.id !== section.id);
+  const pages = pagesOf({ ...project, sections: others });
+  const names = new Map(others.map((entry) => [entry.id, entry.name ?? entry.id]));
+  const title = subjectTitle(section.name) || section.name || section.id;
+  const screenPages = pages.filter((page) => !isBoard(page));
+  const home = homePage(pages);
+  const blank = screenPages.length === 1 && home.id === FIRST_PAGE.id && !home.sections.length ? home : null;
+  let target = pageOfSubject(pages, names, subjectOf(section.name));
+  if (!target && blank) {
+    blank.name = title;
+    target = blank;
+  }
+  if (!target) {
+    const base = slug(title) || "page";
+    let id = base;
+    for (let n = 2; pages.some((page) => page.id === id); n++) id = `${base}-${n}`;
+    target = { id, name: title, sections: [] };
+    pages.splice(pages.findLastIndex((page) => !isBoard(page)) + 1, 0, target);
+  }
+  target.sections.push(section.id);
+  return pages;
 }
 
 export function mentionsIn(text) {
@@ -186,14 +223,15 @@ export class Book {
     const project = await this.project();
     const id = slug(name);
     if (!project.sections.some((section) => section.id === id)) {
-      project.sections.push({ id, name });
-      await this.writeJson("project.json", project);
+      const section = { id, name };
+      project.sections.push(section);
+      await this.savePages(project, pagesWithNewSection(project, section));
     }
     return id;
   }
 
   async savePages(project, pages) {
-    project.pages = pages.map(({ id, name, kind, sections }) => (kind === "board" ? { id, name, kind, sections: [] } : { id, name, sections }));
+    project.pages = storedPages(pages);
     await this.writeJson("project.json", project);
     return project.pages;
   }
@@ -824,11 +862,15 @@ export class Book {
       const project = await this.project();
       const previous = await this.order(project, screens);
       const listed = [];
+      const created = [];
       for (const entry of plan) {
         const id = slug(entry.name);
         const found = project.sections.find((item) => item.id === id || item.name === entry.name);
         const section = found ?? { id, name: entry.name };
-        if (!found) project.sections.push(section);
+        if (!found) {
+          project.sections.push(section);
+          created.push(section);
+        }
         if (listed.includes(section)) throw new Error(`section "${entry.name}" appears twice`);
         listed.push(section);
         const ids = [];
@@ -846,6 +888,7 @@ export class Book {
       const first = project.sections.findIndex((section) => listed.includes(section));
       const slot = project.sections.slice(0, first).filter((section) => !listed.includes(section)).length;
       project.sections = [...rest.slice(0, slot), ...listed, ...rest.slice(slot)];
+      for (const section of created) project.pages = storedPages(pagesWithNewSection(project, section));
       await this.writeJson("project.json", project);
       return { sections: project.sections.map((section) => ({ id: section.id, name: section.name, screens: section.screens })) };
     });
