@@ -1579,7 +1579,8 @@ function renderPins() {
   renderCommentsPanel();
 }
 
-function setTool(tool) {
+function setTool(wanted) {
+  const tool = (wanted === "comment" || wanted === "sticky") && cannotComment() ? "move" : wanted === "edit" && cannotEdit() ? "move" : wanted;
   state.tool = tool;
   document.querySelectorAll("#tools [data-tool]").forEach((button) => button.classList.toggle("on", button.dataset.tool === tool));
   viewport.classList.toggle("commenting", tool === "comment");
@@ -2805,7 +2806,7 @@ function componentsOfScreen(item) {
     const shown = follows ? latest[name] ?? pinned : pinned;
     const behind = waiting.find((row) => row.part === name);
     const note = behind
-      ? `<p>${escapeHtml(t("This screen is official with v{shown}. v{latest} is the newest. Update once the product has it.", { shown: behind.shown, latest: behind.latest }))}</p>${shared ? "" : `<div class="cp-part-actions"><button class="btn sm approve" data-parts="update">${t("Update to v{v}", { v: behind.latest })}</button><button class="btn sm" data-parts="keep">${t("Keep v{v}", { v: behind.shown })}</button></div>`}`
+      ? `<p>${escapeHtml(t("This screen is official with v{shown}. v{latest} is the newest. Update once the product has it.", { shown: behind.shown, latest: behind.latest }))}</p>${cannotEdit() ? "" : `<div class="cp-part-actions"><button class="btn sm approve" data-parts="update">${t("Update to v{v}", { v: behind.latest })}</button><button class="btn sm" data-parts="keep">${t("Keep v{v}", { v: behind.shown })}</button></div>`}`
       : "";
     const status = behind ? `<span class="cp-tag warn">v${behind.shown} → v${behind.latest}</span>` : `<span class="cp-tag ${follows ? "prop" : "live"}">v${shown}${follows ? ` · ${t("follows")}` : ""}</span>`;
     return `<div class="cp-part${behind ? " outdated" : ""}"><div class="cp-part-head"><i class="cp-dia"></i><button data-open-component="${escapeHtml(name)}">${escapeHtml(name)}</button>${status}</div>${note}</div>`;
@@ -4152,7 +4153,7 @@ const palette = createPalette({
       },
     },
     ...(cannotEdit() ? [] : [{ label: t("New page"), run: () => tabs.createPage("screens") }, { label: t("New board"), run: () => tabs.createPage("board") }, { label: t("Rename this page"), run: tabs.renameCurrent }]),
-    { label: t("Comment"), keys: "C", run: () => setTool("comment") },
+    ...(cannotComment() ? [] : [{ label: t("Comment"), keys: "C", run: () => setTool("comment") }]),
     ...(cannotComment() ? [] : [{ label: t("Sticky note"), keys: "N", run: () => setTool("sticky") }]),
     ...(board.active() || phone() ? [] : [{ label: t(dev.on ? "Leave Dev Mode" : "Dev Mode"), keys: "Shift+D", run: () => setDev(!dev.on) }]),
     { label: state.showAnnotations ? t("Hide AI notes") : t("Show AI notes"), run: () => setAnnotationsShown(!state.showAnnotations) },
