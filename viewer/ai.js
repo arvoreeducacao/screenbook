@@ -126,6 +126,15 @@ export function modelChoices(status) {
   });
 }
 
+export function approvalChoices(asked, texts) {
+  return [
+    { decision: "deny", label: texts.deny },
+    ...(asked.sessionAllowed ? [{ decision: "allow_session", label: texts.allowSession }] : []),
+    ...(asked.alwaysAllowed && texts.allowAlways ? [{ decision: "allow_always", label: texts.allowAlways }] : []),
+    { decision: "allow_once", label: texts.allowOnce },
+  ];
+}
+
 export function safeLink(target) {
   const text = String(target ?? "");
   if (/^\/(?![\/\\])/.test(text)) return text;
@@ -400,7 +409,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
       <p class="ai-ask-q">${escapeHtml(asked.text)}</p>
       ${asked.detail ? `<pre class="ai-approval-detail">${escapeHtml(asked.detail)}</pre>` : ""}
       <p class="muted small">${escapeHtml(texts.waiting)}</p>
-      <div class="ai-ask-foot"><span class="grow"></span><button type="button" class="btn sm" data-decide="deny">${escapeHtml(texts.deny)}</button>${asked.sessionAllowed ? `<button type="button" class="btn sm" data-decide="allow_session">${escapeHtml(texts.allowSession)}</button>` : ""}<button type="button" class="btn sm primary" data-decide="allow_once">${escapeHtml(texts.allowOnce)}</button></div>
+      <div class="ai-ask-foot"><span class="grow"></span>${approvalChoices(asked, texts).map((choice) => `<button type="button" class="btn sm${choice.decision === "allow_once" ? " primary" : ""}" data-decide="${choice.decision}">${escapeHtml(choice.label)}</button>`).join("")}</div>
     </div>`;
   }
 
@@ -930,7 +939,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
           if (step) Object.assign(step, { done: true, error: event.error });
         }
         if (event.type === "image") reply.images.push(event.data);
-        if (event.type === "approval") reply.approval = { id: event.id, text: event.text, detail: event.detail, sessionAllowed: event.sessionAllowed, state: "pending" };
+        if (event.type === "approval") reply.approval = { id: event.id, text: event.text, detail: event.detail, sessionAllowed: event.sessionAllowed, alwaysAllowed: event.alwaysAllowed === true, state: "pending" };
         if (event.type === "approval_done" && reply.approval?.id === event.id) reply.approval.state = event.allowed ? "allowed" : "denied";
         if (event.type === "drew") {
           reply.drew = [...reply.drew.filter((item) => item.screen !== event.screen || item.version !== event.version), event];
