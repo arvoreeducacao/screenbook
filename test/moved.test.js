@@ -21,4 +21,5 @@ test("nothing can be written any more", async () => {
 
 test("a bad target is refused when the server starts", () => {
   assert.throws(() => createMovedServer({ to: "not a url" }));
+  assert.throws(() => createMovedServer({ to: "mailto:team@example.com" }));
 });
