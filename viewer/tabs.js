@@ -19,9 +19,16 @@ function write(key, value) {
   } catch {}
 }
 
+export function goHome() {
+  const home = document.querySelector('meta[name="screenbook-home"]')?.content;
+  if (home) window.top.location.href = home;
+  else location.href = "/";
+}
+
 export function createTabs({ base, state, bar, menu, closeMenu, api, post, ensureName, refresh, toast, readOnly, onChange }) {
-  const product = base.replace(/^\//, "");
-  const pageKey = `screenbook.page.${product || "_"}`;
+  const hosted = document.querySelector('meta[name="screenbook-products"]')?.content === "off";
+  const product = hosted ? "" : base.replace(/^\//, "");
+  const pageKey = `screenbook.page.${hosted ? base : product || "_"}`;
   let products = null;
   let renaming = null;
   let dragged = null;
@@ -180,7 +187,7 @@ export function createTabs({ base, state, bar, menu, closeMenu, api, post, ensur
     showMenu(event, rest.length ? t("Open product") : "", [
       ...rest.map((entry) => ({ label: entry.name, run: () => switchProduct(entry.id) })),
       ...(rest.length ? [null] : []),
-      { label: t("All products"), run: () => (location.href = "/") },
+      { label: t("All products"), run: goHome },
     ]);
   }
 

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { BRIDGE } from "./bridge.js";
 import { EDIT_BRIDGE } from "./edit-bridge.js";
 import { INSPECT_BRIDGE } from "./inspect-bridge.js";
+import { BETA_PREFIX, betaPage, betaStatic, wantsBeta } from "./beta.js";
 
 export const VIEWER_DIR = fileURLToPath(new URL("../viewer/", import.meta.url));
 
@@ -48,4 +49,32 @@ export async function readStatic(file) {
 export function withBridges(html) {
   const bridges = BRIDGE + INSPECT_BRIDGE + EDIT_BRIDGE;
   return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => `${bridges}</body>`) : html + bridges;
+}
+
+const EXTERNAL_FONTS = /\s*<link rel="(?:preconnect|stylesheet)" href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"(?: crossorigin)?>/g;
+const HOME_LINK = /(<a class="(?:tb|sb)-home") href="\/"/g;
+const betaFolder = () => BETA_PREFIX.slice(1);
+
+export async function viewerForHost({ cookie = "", base, assets, home, head = "", notice = null }) {
+  const prefix = assets.endsWith("/") ? assets : `${assets}/`;
+  const beta = wantsBeta({ headers: { cookie } });
+  const page = beta
+    ? await betaPage({ base, notice, assets: `${prefix}${betaFolder()}` })
+    : await viewerPage({ base, assets: prefix, notice });
+  const meta = `  <meta name="screenbook-home" content="${escapeHtml(home)}">\n  <meta name="screenbook-products" content="off">\n${head}`;
+  const html = page
+    .replace(EXTERNAL_FONTS, "")
+    .replace(HOME_LINK, (whole, link) => `${link} href="${escapeHtml(home)}" target="_top"`)
+    .replace("</head>", () => `${meta}</head>`);
+  return { html, beta };
+}
+
+export async function fileForHost(path, asked = "") {
+  const folder = betaFolder();
+  if (path.startsWith(folder)) {
+    const found = await betaStatic(path.slice(folder.length), asked);
+    return found ? { body: await found.body(), type: found.type, cache: found.cache } : null;
+  }
+  const found = await readStatic(path);
+  return found ? { ...found, cache: "no-cache" } : null;
 }

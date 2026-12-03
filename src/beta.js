@@ -34,25 +34,25 @@ export async function assetVersion() {
   return stamp.version;
 }
 
-export function pinAssets(html, version) {
-  return html.replace(ASSET_REF, (whole, attr, file) => (FILES.has(file) ? `${attr}="${BETA_PREFIX}${file}?v=${version}"` : whole));
+export function pinAssets(html, version, prefix = BETA_PREFIX) {
+  return html.replace(ASSET_REF, (whole, attr, file) => (FILES.has(file) ? `${attr}="${prefix}${file}?v=${version}"` : whole));
 }
 
 export function pinImports(source, version) {
   return source.replace(RELATIVE_IMPORT, (whole, lead, quote, file) => (FILES.has(file) ? `${lead}${quote}./${file}?v=${version}${quote}` : whole));
 }
 
-export async function pinnedPage(html) {
-  return pinAssets(html, await assetVersion());
+export async function pinnedPage(html, prefix = BETA_PREFIX) {
+  return pinAssets(html, await assetVersion(), prefix);
 }
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-export async function betaPage({ base, notice = null, whatsNew = null }) {
+export async function betaPage({ base, notice = null, whatsNew = null, assets = BETA_PREFIX }) {
   const html = (await readFile(join(BETA_DIR, "index.html"), "utf8")).replace("</head>", `  <meta name="screenbook-base" content="${escapeHtml(base)}">\n</head>`);
-  const page = await pinnedPage(whatsNew ? withWhatsNew(html, whatsNew) : html);
+  const page = await pinnedPage(whatsNew ? withWhatsNew(html, whatsNew) : html, assets);
   return notice ? withNotice(page, notice) : page;
 }
 

@@ -23,12 +23,19 @@ function write(key, value) {
 
 const CAN_PRERENDER = typeof HTMLScriptElement !== "undefined" && Boolean(HTMLScriptElement.supports?.("speculationrules"));
 
+export function goHome() {
+  const home = document.querySelector('meta[name="screenbook-home"]')?.content;
+  if (home) window.top.location.href = home;
+  else location.href = "/";
+}
+
 export function createTabs({ base, state, bar, menu, closeMenu, api, post, ensureName, refresh, toast, readOnly, onChange, shownBySection, showEverything }) {
   const list = document.getElementById("page-list") ?? bar;
   const listSection = document.getElementById("pages-sec");
   const addButton = document.getElementById("page-add");
-  const product = base.replace(/^\//, "");
-  const pageKey = `screenbook.page.${product || "_"}`;
+  const hosted = document.querySelector('meta[name="screenbook-products"]')?.content === "off";
+  const product = hosted ? "" : base.replace(/^\//, "");
+  const pageKey = `screenbook.page.${hosted ? base : product || "_"}`;
   let products = null;
   let renaming = null;
   let revealed = null;
@@ -194,7 +201,7 @@ export function createTabs({ base, state, bar, menu, closeMenu, api, post, ensur
     showMenu(event, rest.length ? t("Open product") : "", [
       ...rest.map((entry) => ({ label: entry.name, run: () => switchProduct(entry.id) })),
       ...(rest.length ? [null] : []),
-      { label: t("All products"), run: () => (location.href = "/") },
+      { label: t("All products"), run: goHome },
     ]);
   }
 
