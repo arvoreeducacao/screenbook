@@ -53,15 +53,21 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-export function inviteDialog(language) {
+export function whatsNewDialog(language) {
   const tr = (text) => escapeHtml(translate(language, text));
   const lines = LINES.map(([icon, name, about]) => `<li>${ICONS[icon]}<div><b>${tr(name)}</b><span>${tr(about)}</span></div></li>`).join("");
-  return `<dialog class="invite" id="beta-invite" tabindex="-1" aria-labelledby="invite-title" aria-describedby="invite-lead">${ART}<div class="invite-body"><h2 id="invite-title">${tr("Try the new Screenbook")}<em>${tr("Beta")}</em></h2><p id="invite-lead">${tr("The same products, screens and comments, organized like Figma. Large products open faster.")}</p><ul>${lines}</ul></div><div class="invite-foot"><p>${tr("You can switch back and forth from the menu on the left.")}</p><div class="invite-actions"><button type="button" class="btn" id="invite-later">${tr("Not now")}</button><button type="button" class="btn primary" id="invite-try">${tr("Try the beta")}</button></div></div></dialog>`;
+  return `<dialog class="invite" id="whats-new" tabindex="-1" aria-labelledby="whats-new-title" aria-describedby="whats-new-lead">${ART}<div class="invite-body"><h2 id="whats-new-title">${tr("This is the new Screenbook")}<em>${tr("Beta")}</em></h2><p id="whats-new-lead">${tr("The same products, screens and comments, organized like Figma. Large products open faster.")}</p><ul>${lines}</ul></div><div class="invite-foot"><p>${tr("Prefer the old version? Use “Go back to the old version” in the menu.")}</p><div class="invite-actions"><button type="button" class="btn primary" id="whats-new-close">${tr("Close")}</button></div></div></dialog>`;
 }
 
-export function createInvites({ store }) {
+export function withWhatsNew(html, language) {
+  return html
+    .replace("</head>", `<link rel="stylesheet" href="/whats-new.css"></head>`)
+    .replace("</body>", `${whatsNewDialog(language)}<script type="module" src="/whats-new.js"></script></body>`);
+}
+
+export function createWhatsNew({ store }) {
   const known = new Set();
-  const pathOf = (login) => `_invites/beta/${encodeURIComponent(String(login).toLowerCase())}.json`;
+  const pathOf = (login) => `_invites/whats-new/${encodeURIComponent(String(login).toLowerCase())}.json`;
 
   function remember(login) {
     if (known.size >= REMEMBERED) known.clear();
@@ -76,7 +82,7 @@ export function createInvites({ store }) {
       return !answered;
     },
 
-    async answered(login) {
+    async seen(login) {
       if (!(await this.pending(login))) return;
       await store.write(pathOf(login), `${JSON.stringify({ at: new Date().toISOString() })}\n`);
       remember(login);

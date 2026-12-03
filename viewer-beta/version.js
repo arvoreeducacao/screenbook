@@ -1,6 +1,7 @@
 const COOKIE = "screenbook_viewer";
 
 export function leaveBeta() {
-  document.cookie = `${COOKIE}=; path=/; max-age=0; samesite=lax`;
+  const secure = location.protocol === "https:" ? "; secure" : "";
+  document.cookie = `${COOKIE}=classic; path=/; max-age=31536000; samesite=lax${secure}`;
   location.reload();
 }

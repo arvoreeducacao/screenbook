@@ -26,7 +26,7 @@ test("at 500% the proposal ring stays thin on screen and the screen name sits cl
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ executablePath: chrome });
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { Cookie: "screenbook_viewer=classic" } });
     await page.goto(`http://127.0.0.1:${viewer.address().port}/?proposal=p`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".frame.proposal .cap");
     await page.evaluate(() => {

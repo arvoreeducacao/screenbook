@@ -74,7 +74,7 @@ test("the home lists products and each product has its own viewer and API", asyn
 test("the home shows each product as a card with its latest screen as the cover", async () => {
   await crm.savePng("deal", 1, Buffer.from("png"));
   await new Book(scopedStore(store, "blank")).init({ name: "Blank" });
-  const html = await (await fetch(`${base}/`)).text();
+  const html = await (await fetch(`${base}/`, { headers: { Cookie: "screenbook_viewer=classic" } })).text();
   assert.match(html, /<img src="\/crm\/api\/screens\/deal\/v1\.png"/);
   assert.match(html, /Edited just now · 1 screen/);
   assert.match(html, /1 open proposal/);
@@ -84,7 +84,7 @@ test("the home shows each product as a card with its latest screen as the cover"
 });
 
 test("the home speaks the browser's language", async () => {
-  const html = await (await fetch(`${base}/`, { headers: { "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8" } })).text();
+  const html = await (await fetch(`${base}/`, { headers: { "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8", Cookie: "screenbook_viewer=classic" } })).text();
   assert.match(html, /<html lang="pt-BR">/);
   assert.ok(html.includes(`${translate("pt-BR", "Edited just now")} · ${translate("pt-BR", "1 screen")}`));
   assert.ok(html.includes(`placeholder="${translate("pt-BR", "Search products")}"`));

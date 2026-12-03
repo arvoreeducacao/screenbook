@@ -23,39 +23,40 @@ const base = `http://127.0.0.1:${server.address().port}`;
 after(() => server.close());
 
 const BETA = { Cookie: "theme=dark; screenbook_viewer=beta" };
+const CLASSIC = { Cookie: "theme=dark; screenbook_viewer=classic" };
 
 async function page(path, headers = {}) {
   return (await fetch(`${base}${path}`, { headers })).text();
 }
 
-test("without the cookie the home and the canvas are the old ones, with a way into the beta", async () => {
+test("without the cookie the home and the canvas are the new version, with a way back", async () => {
   const home = await page("/");
-  assert.match(home, /src="\/home\.js"/);
-  assert.match(home, /<hr class="home-rule"><button [^>]*id="home-version" data-version="beta">.*Try the beta/);
-  assert.doesNotMatch(home, /\/_beta\//);
-  const canvas = await page("/crm/");
-  assert.match(canvas, /src="\/app\.js"/);
-  assert.doesNotMatch(canvas, /\/_beta\//);
-});
-
-test("the cookie opens the beta on the same links, with a way back", async () => {
-  const home = await page("/", BETA);
   assert.match(home, /src="\/_beta\/home\.js\?v=\w+"/);
   assert.match(home, /id="home-version" data-version="classic">.*Go back to the old version/);
-  const canvas = await page("/crm/", BETA);
+  const canvas = await page("/crm/");
   assert.match(canvas, /src="\/_beta\/app\.js\?v=\w+"/);
   assert.match(canvas, /<meta name="screenbook-base" content="\/crm">/);
 });
 
-test("any other value of the cookie keeps the old version", async () => {
-  for (const cookie of ["screenbook_viewer=classic", "screenbook_viewer=", "other_screenbook_viewer=beta", "screenbook_viewer=beta2"]) {
-    assert.doesNotMatch(await page("/crm/", { Cookie: cookie }), /\/_beta\//, cookie);
+test("the classic cookie opens the old version on the same links, with a way into the new one", async () => {
+  const home = await page("/", CLASSIC);
+  assert.match(home, /src="\/home\.js"/);
+  assert.match(home, /<hr class="home-rule"><button [^>]*id="home-version" data-version="beta">.*Use the new version/);
+  assert.doesNotMatch(home, /\/_beta\//);
+  const canvas = await page("/crm/", CLASSIC);
+  assert.match(canvas, /src="\/app\.js"/);
+  assert.doesNotMatch(canvas, /\/_beta\//);
+});
+
+test("any other value of the cookie keeps the new version", async () => {
+  for (const cookie of ["screenbook_viewer=beta", "screenbook_viewer=", "other_screenbook_viewer=classic", "screenbook_viewer=classic2"]) {
+    assert.match(await page("/crm/", { Cookie: cookie }), /\/_beta\/app\.js/, cookie);
   }
 });
 
 test("both versions read and write the same product", async () => {
   const api = `${base}/crm/api/overview`;
-  const old = await (await fetch(api)).json();
+  const old = await (await fetch(api, { headers: CLASSIC })).json();
   const beta = await (await fetch(api, { headers: BETA })).json();
   assert.deepEqual(beta.screens, old.screens);
 });
@@ -81,7 +82,7 @@ test("the list shows screens, open proposals and dates in columns", async () => 
 });
 
 test("the old home keeps its list without columns", async () => {
-  assert.doesNotMatch(await page("/"), /class="(list-head|cell )/);
+  assert.doesNotMatch(await page("/", CLASSIC), /class="(list-head|cell )/);
 });
 
 test("the beta wears its own brand: pink logo, Beta chip and Geist, while the old home keeps Inter", async () => {
@@ -89,7 +90,7 @@ test("the beta wears its own brand: pink logo, Beta chip and Geist, while the ol
   assert.match(beta, /<b>Screenbook<\/b><span class="beta-chip">Beta<\/span>/);
   assert.match(beta, /family=Geist:.*family=Bricolage\+Grotesque/);
   assert.doesNotMatch(beta, /family=Inter/);
-  const old = await page("/");
+  const old = await page("/", CLASSIC);
   assert.doesNotMatch(old, /beta-chip/);
   assert.match(old, /family=Inter/);
   assert.doesNotMatch(old, /family=Geist/);
