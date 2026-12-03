@@ -2,6 +2,7 @@ export const BOARD_TYPES = ["sticky", "shape", "text", "connector", "path", "sec
 export const BOARD_COLORS = ["yellow", "orange", "pink", "violet", "blue", "teal", "green", "gray"];
 export const INK_COLORS = ["ink", "red", "orange", "green", "blue", "violet"];
 export const SHAPES = ["rect", "ellipse", "diamond"];
+export const BETA_TYPES = ["table", "image", "link", "code"];
 export const STAMPS = ["plus1", "heart", "check"];
 export const STAMP_GLYPHS = { plus1: "+1", heart: "❤", check: "✓" };
 export const MAX_ITEMS = 3000;
@@ -9,6 +10,7 @@ export const MAX_POINTS = 1500;
 export const MAX_OPS = 400;
 
 const ID = /^[\w-]{1,40}$/;
+const SIDES = ["n", "s", "e", "w"];
 const SIZES = {
   sticky: [200, 200],
   shape: [180, 110],
@@ -44,7 +46,7 @@ function pick(value, list, fallback = list[0]) {
 
 function endOf(end) {
   if (!end || typeof end !== "object") return { x: 0, y: 0 };
-  if (typeof end.id === "string" && ID.test(end.id)) return { id: end.id };
+  if (typeof end.id === "string" && ID.test(end.id)) return SIDES.includes(end.side) ? { id: end.id, side: end.side } : { id: end.id };
   return { x: number(end.x, 0), y: number(end.y, 0) };
 }
 
@@ -64,7 +66,7 @@ const FIELDS = {
   z: (value, item) => number(value, item.z ?? 0, -1e9, 1e9),
   text: (value, item) => textOf(value, item.type === "section" ? 120 : 4000),
   color: (value, item) => (item.type === "path" || item.type === "connector" || item.type === "text" ? pick(value, INK_COLORS) : pick(value, BOARD_COLORS, item.type === "shape" ? "blue" : item.type === "section" ? "gray" : "yellow")),
-  shape: (value) => pick(value, SHAPES),
+  shape: (value) => (typeof value === "string" && ID.test(value) ? value : SHAPES[0]),
   size: (value) => number(value, 18, 10, 120),
   stamp: (value) => pick(value, STAMPS),
   screen: (value) => (typeof value === "string" && ID.test(value) ? value : ""),
@@ -87,7 +89,14 @@ const ALLOWED = {
   section: ["x", "y", "w", "h", "z", "text", "color"],
   stamp: ["x", "y", "z", "stamp"],
   screen: ["x", "y", "w", "h", "z", "screen", "version"],
+  ...Object.fromEntries(BETA_TYPES.map((type) => [type, ["x", "y", "w", "h", "z"]])),
 };
+
+const BETA_FIELDS = ["bold", "align", "locked", "size", "start", "style", "dash"];
+
+function betaFields(raw) {
+  return Object.fromEntries(BETA_FIELDS.filter((key) => Object.hasOwn(raw, key)).map((key) => [key, raw[key]]));
+}
 
 export function cleanSet(item, set) {
   const out = {};
@@ -98,12 +107,13 @@ export function cleanSet(item, set) {
 }
 
 export function cleanItem(raw, id) {
+  if (BETA_TYPES.includes(raw?.type)) return { ...raw, id };
   const type = pick(raw?.type, BOARD_TYPES, null);
   if (!type) throw new Error(`unknown board item type "${raw?.type}"; use one of ${BOARD_TYPES.join(", ")}`);
   const base = { id, type };
   const [w, h] = defaultSize(type);
   const defaults = { x: 0, y: 0, w, h, z: 0, text: "", color: undefined, shape: "rect", size: 18, stamp: "plus1", screen: "", version: null, from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, end: "arrow", points: [], marker: false, stroke: 3 };
-  const item = { ...base };
+  const item = { ...base, ...betaFields(raw) };
   for (const key of ALLOWED[type]) item[key] = FIELDS[key](raw[key] ?? defaults[key], item);
   if (type === "path" && raw.marker) item.stroke = FIELDS.stroke(raw.stroke ?? 18, item);
   if (raw.by) item.by = FIELDS.by(raw.by);

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Screenbook</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Roboto+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/app-v2/app.css">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("screenbook.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="left" id="left" aria-label="Navegação">
+      <header class="left-head">
+        <img class="mark" src="/logo.svg" alt="" width="20" height="20">
+        <button type="button" class="product" id="product-btn" aria-haspopup="menu" aria-expanded="false"><span id="product-name">Screenbook</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+        <span class="proto" title="Nada do que você faz aqui grava no Screenbook">Protótipo</span>
+      </header>
+      <nav class="left-tabs" role="tablist" aria-label="Painel">
+        <button type="button" role="tab" data-tab="screens" aria-selected="true" aria-controls="tab-screens">Canvas</button>
+        <button type="button" role="tab" data-tab="review" aria-selected="false" aria-controls="tab-review">Revisar<b class="badge" id="review-badge" hidden></b></button>
+        <button type="button" role="tab" data-tab="parts" aria-selected="false" aria-controls="tab-parts">Peças</button>
+      </nav>
+      <section class="left-body canvas-tab" id="tab-screens" role="tabpanel">
+        <div class="pages-pane">
+          <div class="pane-title">Páginas</div>
+          <nav class="page-list" id="page-list" aria-label="Páginas"></nav>
+        </div>
+        <div class="layers-pane" id="layers-pane">
+        <div class="pane-title">Camadas<span class="count" id="page-count"></span></div>
+        <div class="find">
+          <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="search" type="search" autocomplete="off" placeholder="Buscar tela" aria-label="Buscar tela"><kbd>/</kbd></label>
+          <button type="button" class="icon filter-btn" id="filter-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Filtrar telas" title="Filtrar telas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><i class="filter-on" id="filter-on" hidden></i></button>
+        </div>
+        <div class="chips" id="chips" hidden></div>
+        <nav class="layers" id="layers" aria-label="Camadas"></nav>
+        </div>
+      </section>
+      <section class="left-body" id="tab-review" role="tabpanel" hidden></section>
+      <section class="left-body" id="tab-parts" role="tabpanel" hidden></section>
+    </aside>
+
+    <main class="center" id="center">
+      <div class="review-bar" id="review-bar" hidden></div>
+      <div class="canvas" id="canvas" tabindex="-1"></div>
+      <div class="toolbar" role="toolbar" aria-label="Ferramentas">
+        <button type="button" class="tool on" data-tool="move" aria-pressed="true" title="Mover (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5 19 11l-6.2 1.8L10 19z"/></svg></button>
+        <button type="button" class="tool" data-tool="comment" aria-pressed="false" title="Comentar (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 1-4.2 15.9L3.5 20.5l1.1-4.3A8.5 8.5 0 0 1 12 3.5z"/></svg></button>
+      </div>
+      <svg class="links" id="links" aria-hidden="true"></svg>
+    </main>
+
+    <aside class="right" id="right" aria-label="Detalhes">
+      <header class="right-head">
+        <span class="me" title="Você">B</span>
+        <span class="grow"></span>
+        <button type="button" class="icon" id="present-btn" title="Testar protótipo" aria-label="Testar protótipo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>
+        <button type="button" class="btn primary" id="share-btn">Compartilhar</button>
+        <button type="button" class="icon sheet-close" id="right-close" aria-label="Fechar detalhes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+      </header>
+      <div class="right-tabs">
+        <div class="side-tabs" role="tablist" aria-label="Coluna da direita">
+          <button type="button" role="tab" data-side="details" aria-selected="true">Detalhes</button>
+          <button type="button" role="tab" data-side="proto" aria-selected="false">Protótipo<b class="badge soft" id="flow-count" hidden></b></button>
+        </div>
+        <button type="button" class="zoom-pct" id="zoom-fit" aria-haspopup="menu" aria-expanded="false" title="Zoom">100%<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+      </div>
+      <div class="right-body" id="right-body"></div>
+    </aside>
+  </div>
+
+  <div class="menu" id="menu" role="menu" hidden></div>
+  <div class="pop" id="filter-pop" role="dialog" aria-label="Filtrar telas" hidden></div>
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Tela em tamanho real" hidden></div>
+  <div class="player" id="player" role="dialog" aria-modal="true" aria-label="Protótipo" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/app-v2/app.js"></script>
+</body>
+</html>

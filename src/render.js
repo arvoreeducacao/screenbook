@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { SHOT_SCALE } from "../viewer/shot.js";
+import { SHOT_SCALE } from "../viewer-beta/shot.js";
 
 const CHROME_PATHS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -82,6 +82,41 @@ export async function thumbnail(png, { width: target = 640, quality = 0.82 } = {
     );
     if (!encoded.startsWith("data:image/webp;base64,")) throw new Error("this Chrome cannot encode WebP");
     return Buffer.from(encoded.slice(encoded.indexOf(",") + 1), "base64");
+  } finally {
+    await page.close();
+  }
+}
+
+const VIEW_ONLY_CSS = `
+body > :not(#viewport) { display: none !important; }
+#viewport { position: fixed !important; inset: 0 !important; margin: 0 !important; }
+#viewport > :not(#world):not(#edges) { display: none !important; }
+#board .bd-overlay, #cursors, .flow-pill, .proto-links { display: none !important; }
+`;
+
+export async function captureView(url, { width, height, box, ready = "#board[data-loaded]", scale = 1 }) {
+  const page = await (await browser()).newPage({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: "light" });
+  try {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem("screenbook.theme", "light");
+        localStorage.setItem("screenbook.name", "Claude");
+      } catch {}
+    });
+    await page.goto(url, { waitUntil: "load", timeout: 30000 });
+    await page.waitForSelector(ready, { state: "attached", timeout: 20000 });
+    await page.addStyleTag({ content: VIEW_ONLY_CSS });
+    await page.evaluate(
+      (target) =>
+        new Promise((resolve) => {
+          document.addEventListener("screenbook-shot-ready", resolve, { once: true });
+          document.dispatchEvent(new CustomEvent("screenbook-shot", { detail: target }));
+        }),
+      box,
+    );
+    await page.waitForFunction(() => [...document.querySelectorAll("#viewport img")].every((image) => image.complete), null, { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => document.fonts?.ready);
+    return await page.screenshot({ type: "png" });
   } finally {
     await page.close();
   }

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { pickLang, translate } from "../viewer/i18n.js";
+import { pickLang, translate } from "../viewer-beta/i18n.js";
 
 const SESSION_COOKIE = "screenbook_session";
 const STATE_COOKIE = "screenbook_state";

@@ -1,6 +1,6 @@
 import { escapeHtml, MAC, openMenu } from "./menu.js";
 import { t } from "./i18n.js";
-import { BOARD_COLORS, INK_COLORS, SHAPES, STAMPS, STAMP_GLYPHS, applyOps, contentBox, defaultSize, expandOps, freshId, invertOps, itemBox, sectionMembers, sortedItems } from "./board-model.js";
+import { BETA_TYPES, BOARD_COLORS, INK_COLORS, SHAPES, STAMPS, STAMP_GLYPHS, applyOps, contentBox, defaultSize, expandOps, freshId, invertOps, itemBox, sectionMembers, sortedItems } from "./board-model.js";
 
 const DOT_GAP = 24;
 const PREVIEW_MS = 60;
@@ -371,10 +371,12 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       node.innerHTML = `<div class="bd-text">${textHtml(item, t("Add text"))}</div>${authorLine(item)}`;
       requestAnimationFrame(() => fitText(node, 22, 10));
     } else if (type === "shape") {
-      node.innerHTML = `<svg class="bd-shape-art" viewBox="0 0 ${item.w} ${item.h}" preserveAspectRatio="none">${SHAPE_PATHS[item.shape](item.w, item.h)}</svg><div class="bd-text">${item.text ? escapeHtml(item.text) : ""}</div>`;
+      node.innerHTML = `<svg class="bd-shape-art" viewBox="0 0 ${item.w} ${item.h}" preserveAspectRatio="none">${(SHAPE_PATHS[item.shape] ?? SHAPE_PATHS.rect)(item.w, item.h)}</svg><div class="bd-text">${item.text ? escapeHtml(item.text) : ""}</div>`;
       requestAnimationFrame(() => fitText(node, 18, 9));
     } else if (type === "text") {
       node.innerHTML = `<div class="bd-text" style="font-size:${item.size}px">${textHtml(item, t("Add text"))}</div>`;
+    } else if (BETA_TYPES.includes(type)) {
+      node.innerHTML = `<div class="bd-later">${escapeHtml(t("Opens in the beta"))}</div>`;
     } else if (type === "section") {
       node.innerHTML = `<div class="bd-section-name" data-bid="${escapeHtml(item.id)}">${item.text ? escapeHtml(item.text) : `<span class="bd-placeholder">${escapeHtml(t("Untitled section"))}</span>`}</div>`;
     } else if (type === "stamp") {
@@ -531,7 +533,7 @@ export function createBoard({ state, viewport, world, base, api, post, ensureNam
       return found ? `${found.screen.number} · ${found.screen.name}` : t("Screen not found");
     }
     if (first) return first.length > 60 ? `${first.slice(0, 60)}…` : first;
-    return item.type === "section" ? t("Untitled section") : t(TYPE_NAMES[item.type]);
+    return item.type === "section" ? t("Untitled section") : t(TYPE_NAMES[item.type] ?? "Opens in the beta");
   }
 
   function layerRows(query) {

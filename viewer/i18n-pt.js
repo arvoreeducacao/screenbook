@@ -628,6 +628,7 @@ export default {
   "Screen HTML": "HTML da tela",
   "Screen link": "Link da tela",
   "Screen not found": "Tela não encontrada",
+  "Opens in the beta": "Abre na versão beta",
   "Screen piece": "Pedaço da tela",
   "Screen PNG": "PNG da tela",
   "Screen styles": "Estilos da tela",

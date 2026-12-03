@@ -13,6 +13,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY bin ./bin
 COPY src ./src
 COPY viewer ./viewer
+COPY viewer-beta ./viewer-beta
 COPY skills ./skills
 USER node
 EXPOSE 4600

@@ -138,7 +138,10 @@ export const BRIDGE = `<script>
     parent.postMessage({ type: "pick", el: target ? target.getAttribute("data-el") : null }, "*");
   }, true);
   function nextFrame() {
-    return new Promise(function (resolve) { requestAnimationFrame(function () { resolve(); }); });
+    return new Promise(function (resolve) {
+      requestAnimationFrame(function () { resolve(); });
+      setTimeout(resolve, 250);
+    });
   }
   function loaded() {
     if (document.readyState === "complete") return Promise.resolve();

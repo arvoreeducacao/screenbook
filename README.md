@@ -152,7 +152,7 @@ npm test
 npm run serve -- --store dir:./tmp-screens
 ```
 
-Plain JavaScript modules on Node 20+, no build step, tests with `node:test`. The viewer is vanilla JS and CSS in `viewer/`; the server, store and MCP are in `src/`. Issues and pull requests are welcome; keep pull requests small, with a test for the behavior they change, and new UI copy in English with its pt-BR entry in `viewer/i18n-pt.js`.
+Plain JavaScript modules on Node 20+, no build step, tests with `node:test`. The viewer is vanilla JS and CSS in `viewer/`; `viewer-beta/` is its redesign, which each person turns on and off from the home (cookie `screenbook_viewer=beta`) and which reads and writes the same products on the same links. The server, store and MCP are in `src/`. Issues and pull requests are welcome; keep pull requests small, with a test for the behavior they change, and new UI copy in English with its pt-BR entry in `viewer/i18n-pt.js`.
 
 ## License
 

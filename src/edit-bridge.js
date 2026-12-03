@@ -1,4 +1,4 @@
-import { applyEditOps } from "../viewer/edit-ops.js";
+import { applyEditOps } from "../viewer-beta/edit-ops.js";
 
 export const EDIT_BRIDGE = `<script>
 (function () {

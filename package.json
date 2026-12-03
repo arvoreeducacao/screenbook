@@ -12,13 +12,14 @@
     "bin",
     "src",
     "viewer",
+    "viewer-beta",
     "skills"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js test/beta/*.test.js",
     "serve": "node bin/screenbook.js serve"
   },
   "dependencies": {

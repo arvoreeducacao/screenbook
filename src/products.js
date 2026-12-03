@@ -77,12 +77,13 @@ export async function productSummaries(store) {
   return Promise.all(
     products.map(async (product) => {
       const book = new Book(scopedStore(store, product.id));
-      const [screens, proposals] = await Promise.all([book.screens(), book.proposals()]);
+      const [project, screens, proposals] = await Promise.all([book.project(), book.screens(), book.proposals()]);
       const updatedAt = screens.map((meta) => meta.versions.at(-1)?.at).filter(Boolean).sort().at(-1) ?? null;
       return {
         ...product,
         screens: screens.length,
         openProposals: proposals.filter((record) => record.status === "open").length,
+        createdAt: project.createdAt ?? null,
         updatedAt,
         cover: coverOf(screens),
       };

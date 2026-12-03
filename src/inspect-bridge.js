@@ -292,11 +292,10 @@ export const INSPECT_BRIDGE = `<script>
     fontList.sort(function (a, b) { return parseFloat(b.size) - parseFloat(a.size) || b.count - a.count; });
     return { colors: colorList.slice(0, 80), fonts: fontList.slice(0, 60), tokens: tokens(), size: { w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight } };
   }
-  function highlight(match) {
-    ensureLayer();
+  function matches(match) {
     var nodes = document.body.getElementsByTagName("*");
-    var count = 0;
-    for (var i = 0; i < nodes.length && i < 5000 && count < 400; i++) {
+    var found = [];
+    for (var i = 0; i < nodes.length && i < 5000 && found.length < 400; i++) {
       var node = nodes[i];
       if (!own(node)) continue;
       var cs = getComputedStyle(node);
@@ -304,10 +303,43 @@ export const INSPECT_BRIDGE = `<script>
       var hit = false;
       if (match.color) hit = cs.backgroundColor === match.color || cs.borderTopColor === match.color && parseFloat(cs.borderTopWidth) > 0 || hasText(node) && cs.color === match.color || (node.closest("svg") && (cs.fill === match.color || cs.stroke === match.color));
       if (match.font) hit = hasText(node) && [cs.fontFamily, cs.fontSize, cs.fontWeight, cs.lineHeight].join("|") === match.font;
-      if (!hit) continue;
-      count++;
-      rect(pageBox(node), "border:1.5px solid " + BLUE + ";background:rgba(13,153,255,.10)");
+      if (hit) found.push(node);
     }
+    return found;
+  }
+  function highlight(match) {
+    ensureLayer();
+    matches(match).forEach(function (node) {
+      rect(pageBox(node), "border:1.5px solid " + BLUE + ";background:rgba(13,153,255,.10)");
+    });
+  }
+  function roundedBox(node) {
+    var box = pageBox(node);
+    return { x: round(box.x), y: round(box.y), w: round(box.w), h: round(box.h) };
+  }
+  function nodeAt(at) {
+    var found = document.body;
+    (Array.isArray(at) ? at : []).forEach(function (index) { found = found && typeof index === "number" ? found.children[index] : null; });
+    return found && found !== document.body && own(found) ? found : null;
+  }
+  function pieceUnder(x, y) {
+    var hit = document.elementFromPoint(x * innerWidth, y * innerHeight);
+    if (!hit || hit === document.body || !own(hit)) return null;
+    while (hit.ownerSVGElement) hit = hit.ownerSVGElement;
+    return hit;
+  }
+  function brief(node) {
+    if (!node) return null;
+    var cs = getComputedStyle(node);
+    return { label: labelOf(node), at: addressOf(node), box: roundedBox(node), pad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(parseFloat) };
+  }
+  var steady = null;
+  function whenSteady() {
+    if (!steady) steady = new Promise(function (resolve) {
+      if (document.readyState === "complete") resolve();
+      else addEventListener("load", function () { resolve(); }, { once: true });
+    }).then(function () { return document.fonts ? document.fonts.ready : null; });
+    return steady;
   }
   function hasText(node) {
     for (var c = 0; c < node.childNodes.length; c++) if (node.childNodes[c].nodeType === 3 && node.childNodes[c].textContent.trim()) return true;
@@ -410,10 +442,14 @@ export const INSPECT_BRIDGE = `<script>
     if (data.type === "sb-inspect-parent" && selected && selected.parentElement && selected.parentElement !== document.documentElement) pick(selected.parentElement);
     if (data.type === "sb-inspect-clear") pick(null);
     if (data.type === "sb-inspect-at") {
-      var found = document.body;
-      (Array.isArray(data.at) ? data.at : [null]).forEach(function (index) { found = found && typeof index === "number" ? found.children[index] : null; });
-      pick(found && found !== document.body && own(found) ? found : null);
+      pick(nodeAt(data.at));
     }
+    if (data.type === "sb-at") whenSteady().then(function () { parent.postMessage({ type: "sb-at", id: data.id, node: brief(pieceUnder(data.x, data.y)) }, "*"); });
+    if (data.type === "sb-node") whenSteady().then(function () {
+      var target = nodeAt(data.at);
+      parent.postMessage({ type: "sb-node", id: data.id, node: brief(target), info: target ? info(target) : null }, "*");
+    });
+    if (data.type === "sb-match") whenSteady().then(function () { parent.postMessage({ type: "sb-match", id: data.id, boxes: matches({ color: data.color, font: data.font }).map(roundedBox) }, "*"); });
     if (data.type === "sb-styles") parent.postMessage({ type: "sb-styles", id: data.id, styles: styles() }, "*");
     if (data.type === "sb-highlight") {
       if (data.color || data.font) highlight({ color: data.color, font: data.font });
