@@ -15,8 +15,8 @@ export function createMovedServer({ to }) {
       return;
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
-      response.writeHead(410, { "content-type": "application/json; charset=utf-8" });
-      response.end(JSON.stringify({ error: `The screens moved to ${to}. This Screenbook no longer reads or saves anything for chats: use the tools of the new home.` }));
+      response.writeHead(410, { "content-type": "text/plain; charset=utf-8" });
+      response.end(`The screens moved to ${to}\n`);
       return;
     }
     response.writeHead(308, { location: movedAddress(to, request.url ?? "/"), "cache-control": "no-store" });
