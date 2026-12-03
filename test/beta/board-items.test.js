@@ -211,6 +211,10 @@ test("an image source is a file path, base64 or an https URL on a public address
   await assert.rejects(readImageSource(textFile), /PNG, JPEG, WebP or GIF/);
   for (const address of ["10.0.0.1", "172.20.1.1", "192.168.1.1", "100.64.0.1", "0.0.0.0", "::ffff:127.0.0.1", "fd00::1", "fe80::1"]) assert.equal(isPublicAddress(address), false, address);
   for (const address of ["8.8.8.8", "151.101.1.1", "2606:4700::1111"]) assert.equal(isPublicAddress(address), true, address);
+  for (const address of ["::ffff:a00:1", "[::ffff:a00:1]", "::ffff:7f00:1", "0:0:0:0:0:ffff:a9fe:a9fe", "::ffff:0:a00:1", "::a00:1", "64:ff9b::a00:1", "64:ff9b:1::1", "2002:a00:1::1", "fe80::1%en0", "fec0::1", "::", "::1"]) assert.equal(isPublicAddress(address), false, address);
+  for (const address of ["::ffff:808:808", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"]) assert.equal(isPublicAddress(address), true, address);
+  await assert.rejects(readImageSource("https://[::ffff:10.0.0.1]/a.png"), /private address/);
+  await assert.rejects(readImageSource("https://[::ffff:169.254.169.254]/latest"), /private address/);
   assert.deepEqual(imageSize(jpeg(640, 480)), { width: 640, height: 480 });
   assert.deepEqual(fittedSize(png(100, 50)), { w: 100, h: 50 });
   assert.deepEqual(fittedSize(png(100, 50), { h: 20 }), { w: 40, h: 20 });

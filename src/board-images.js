@@ -93,17 +93,42 @@ function v4Private(address) {
   return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
 }
 
+function v6Words(text) {
+  let body = text;
+  const dotted = body.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (dotted) {
+    const [a, b, c, d] = dotted.slice(2).map(Number);
+    body = `${dotted[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = body.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const gap = 8 - left.length - right.length;
+  if (halves.length === 1 ? gap !== 0 : gap < 1) return null;
+  const words = [...left, ...Array(halves.length === 2 ? gap : 0).fill("0"), ...right].map((word) => parseInt(word, 16));
+  return words.length === 8 && words.every((word) => Number.isInteger(word) && word >= 0 && word <= 0xffff) ? words : null;
+}
+
+function v6Private(words) {
+  const [w0, w1, w2, w3, w4, w5, w6, w7] = words;
+  const embedded = `${w6 >> 8}.${w6 & 255}.${w7 >> 8}.${w7 & 255}`;
+  const zeroUntil = (end) => words.slice(0, end).every((word) => word === 0);
+  if (zeroUntil(5) && w5 === 0xffff) return v4Private(embedded);
+  if (zeroUntil(4) && w4 === 0xffff && w5 === 0) return v4Private(embedded);
+  if (zeroUntil(6)) return (w6 === 0 && w7 <= 1) || v4Private(embedded);
+  if (w0 === 0x64 && w1 === 0xff9b) return w2 !== 0 || w3 !== 0 || w4 !== 0 || w5 !== 0 || v4Private(embedded);
+  if (w0 === 0x2002) return v4Private(`${w1 >> 8}.${w1 & 255}.${w2 >> 8}.${w2 & 255}`);
+  return (w0 & 0xfe00) === 0xfc00 || (w0 & 0xffc0) === 0xfe80 || (w0 & 0xffc0) === 0xfec0 || (w0 & 0xff00) === 0xff00;
+}
+
 export function isPublicAddress(address) {
-  const text = String(address ?? "").replace(/^\[|\]$/g, "").toLowerCase();
+  const text = String(address ?? "").replace(/^\[|\]$/g, "").replace(/%.*$/, "").toLowerCase();
   const kind = isIP(text);
   if (kind === 4) return !v4Private(text);
   if (kind !== 6) return false;
-  const mapped = text.match(/^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return !v4Private(mapped[1]);
-  if (text === "::" || text === "::1") return false;
-  const first = parseInt(text.split(":")[0] || "0", 16);
-  if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00) return false;
-  return true;
+  const words = v6Words(text);
+  return words ? !v6Private(words) : false;
 }
 
 function publicLookup(hostname, options, callback) {
