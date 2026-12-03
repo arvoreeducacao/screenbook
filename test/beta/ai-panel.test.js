@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expandCommand, formatReply, mentionsIn, trailSummary } from "../../viewer-beta/ai.js";
+import { expandCommand, formatReply, mentionsIn, modelChoices, trailSummary } from "../../viewer-beta/ai.js";
 
 test("a slash command turns into the full request and keeps what the person added", () => {
   const variation = expandCommand("/variation more compact");
@@ -21,4 +21,14 @@ test("@ cites known screens and pieces only, once each", () => {
 test("the trail sums up how long the AI worked and how many steps it took", () => {
   assert.equal(trailSummary({ seconds: 83, trail: [{ kind: "tool" }, { kind: "note" }, { kind: "tool" }] }), "Worked for 1min 23s · 2 steps");
   assert.equal(trailSummary({ seconds: 9, trail: [{ kind: "tool" }] }), "Worked for 9s · 1 step");
+});
+
+test("a host can offer its own models, each with a name and a hint, and the built-in list still works", () => {
+  const hosted = { model: "conn_1|northwind-large", models: [{ id: "conn_1|northwind-large", name: "Northwind Large", hint: "Northwind key" }, { id: "conn_2|northwind-small", name: "Northwind Small" }] };
+  assert.deepEqual(modelChoices(hosted), [
+    { id: "conn_1|northwind-large", name: "Northwind Large", hint: "Northwind key" },
+    { id: "conn_2|northwind-small", name: "Northwind Small", hint: "" },
+  ]);
+  assert.deepEqual(modelChoices({ models: ["opus", "haiku"] }).map((entry) => entry.name), ["Opus", "Haiku"]);
+  assert.equal(modelChoices(null).length, 3);
 });

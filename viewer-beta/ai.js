@@ -119,6 +119,12 @@ export function formatReply(text) {
     .replace(/\n/g, "<br>");
 }
 
+export function modelChoices(status) {
+  return (status?.models ?? Object.keys(MODEL_INFO)).map((entry) =>
+    typeof entry === "object" && entry ? { id: String(entry.id), name: String(entry.name ?? entry.id), hint: String(entry.hint ?? "") } : { id: entry, name: MODEL_INFO[entry]?.name ?? entry, hint: MODEL_INFO[entry] ? t(MODEL_INFO[entry].hint) : "" },
+  );
+}
+
 export function contextOf(state) {
   const overlay = state.overlay;
   if (overlay) {
@@ -382,6 +388,37 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
     </form>`;
   }
 
+  function approvalCard(message) {
+    const asked = message.approval;
+    const texts = ai.status?.texts;
+    if (!asked || !texts) return "";
+    if (asked.state !== "pending") {
+      const done = asked.state === "allowed" ? texts.allowed : asked.state === "denied" ? texts.denied : texts.waiting;
+      return `<div class="ai-ask-card done"><p class="ai-ask-q">${escapeHtml(asked.text)}</p><p class="ai-ask-a">${asked.state === "denied" ? ICONS.cross : ICONS.check}${escapeHtml(done)}</p></div>`;
+    }
+    return `<div class="ai-ask-card" data-approval="${escapeHtml(asked.id)}">
+      <p class="ai-ask-q">${escapeHtml(asked.text)}</p>
+      ${asked.detail ? `<pre class="ai-approval-detail">${escapeHtml(asked.detail)}</pre>` : ""}
+      <p class="muted small">${escapeHtml(texts.waiting)}</p>
+      <div class="ai-ask-foot"><span class="grow"></span><button type="button" class="btn sm" data-decide="deny">${escapeHtml(texts.deny)}</button>${asked.sessionAllowed ? `<button type="button" class="btn sm" data-decide="allow_session">${escapeHtml(texts.allowSession)}</button>` : ""}<button type="button" class="btn sm primary" data-decide="allow_once">${escapeHtml(texts.allowOnce)}</button></div>
+    </div>`;
+  }
+
+  async function decide(id, decision) {
+    const message = ai.messages.find((entry) => entry.approval?.id === id);
+    if (!message || message.approval.state !== "pending") return;
+    message.approval.state = "sending";
+    render();
+    try {
+      await api(`approvals/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision }) });
+      if (message.approval.state === "sending") message.approval.state = decision === "deny" ? "denied" : "allowed";
+    } catch (error) {
+      message.approval.state = "pending";
+      toast(t(error.message));
+    }
+    render();
+  }
+
   function messageHtml(message, index) {
     if (message.role === "user") {
       const about = message.context?.label ?? (message.context?.screen ? message.context.screen : "");
@@ -395,6 +432,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
       ${trailHtml(message, index)}
       ${message.text ? `<div class="ai-text">${formatReply(message.text)}${live ? '<span class="ai-caret"></span>' : ""}</div>` : ""}
       ${askCard(message, index)}
+      ${approvalCard(message)}
       ${drew.length ? `<div class="ai-drew">${drew.map((item) => `<button type="button" class="ai-drew-card" data-drew="${index}" data-screen="${escapeHtml(item.screen)}" data-version="${item.version}"><img src="${base}/api/screens/${encodeURIComponent(item.screen)}/v${item.version}.thumb.webp" alt="" loading="lazy"><span class="ai-drew-name"><b>${escapeHtml(screenLabel(item.screen))}</b><small>v${item.version}${item.proposal ? ` · ${escapeHtml(item.proposal)}` : ""}</small></span><span class="ai-drew-go">${t("Open")}</span></button>`).join("")}</div>` : ""}
       ${images.length ? `<div class="ai-shots">${images.map((src, shot) => `<button type="button" class="ai-shot" data-shot="${index}:${shot}"><img src="${src}" alt="${t("Screenshot the AI took")}"></button>`).join("")}</div>` : ""}
       ${message.error ? `<div class="ai-error">${escapeHtml(t(message.error))}</div>` : ""}
@@ -402,6 +440,15 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
   }
 
   function connectHtml() {
+    const texts = ai.status?.texts;
+    if (texts) {
+      return `<div class="ai-connect">
+        <div class="ai-badge">${SPARK}</div>
+        <h3>${escapeHtml(texts.connectTitle)}</h3>
+        <p>${escapeHtml(texts.connectBody)}</p>
+        <a class="btn primary" href="${escapeHtml(ai.status.connectPath ?? "/")}" target="_top">${escapeHtml(texts.connectButton)}</a>
+      </div>`;
+    }
     if (ai.login?.url) {
       return `<div class="ai-connect">
         <h3>${t("One more step")}</h3>
@@ -435,8 +482,12 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
     return `<span class="ai-ctx" title="${t("What the AI is seeing")}">${ICONS.read}<b>${escapeHtml(context.label)}</b>${context.el ? `<span class="ai-ctx-el">${escapeHtml(context.el)}</span>` : ""}</span>`;
   }
 
+  function modelInfo(id) {
+    return modelChoices(ai.status).find((entry) => entry.id === id) ?? MODEL_INFO.opus;
+  }
+
   function composerHtml() {
-    const model = MODEL_INFO[ai.status?.model] ?? MODEL_INFO.opus;
+    const model = modelInfo(ai.status?.model);
     return `<form class="ai-bar" id="ai-form">
       <div class="ai-bar-top">${contextChip()}</div>
       <textarea id="ai-text" rows="1" placeholder="${t("Ask the AI…   @ cites a screen, / a command")}" ${ai.running ? "disabled" : ""} aria-label="${t("Request for the AI")}"></textarea>
@@ -454,7 +505,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
   function menuItems() {
     const menu = ai.menu;
     if (!menu) return [];
-    if (menu.kind === "models") return (ai.status?.models ?? Object.keys(MODEL_INFO)).map((id) => ({ id, label: MODEL_INFO[id]?.name ?? id, hint: MODEL_INFO[id] ? t(MODEL_INFO[id].hint) : "", on: id === ai.status?.model }));
+    if (menu.kind === "models") return modelChoices(ai.status).map((entry) => ({ id: entry.id, label: entry.name, hint: entry.hint, on: entry.id === ai.status?.model }));
     const query = menu.query.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
     if (menu.kind === "slash") return COMMANDS.filter((command) => !query || namesOf(command).some((name) => name.startsWith(query))).map((command) => ({ id: command.id, label: `/${t(command.name)}`, hint: t(command.hint) }));
     const context = contextOf(state);
@@ -473,7 +524,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
     if (!ai.menu) return "";
     const title = ai.menu.kind === "models" ? t("Model") : ai.menu.kind === "slash" ? t("Commands") : t("Cite");
     const active = Math.min(ai.menu.active ?? 0, Math.max(0, items.length - 1));
-    const foot = ai.menu.kind === "models" ? `<div class="ai-menu-foot">${ai.status?.account ? `${escapeHtml(ai.status.account)} · ` : ""}<button type="button" class="ai-link" data-ai="logout">${t("disconnect")}</button></div>` : "";
+    const foot = ai.menu.kind !== "models" ? "" : ai.status?.texts ? (ai.status.texts.manageModels ? `<div class="ai-menu-foot"><a class="ai-link" href="${escapeHtml(ai.status.connectPath ?? "/")}" target="_top">${escapeHtml(ai.status.texts.manageModels)}</a></div>` : "") : `<div class="ai-menu-foot">${ai.status?.account ? `${escapeHtml(ai.status.account)} · ` : ""}<button type="button" class="ai-link" data-ai="logout">${t("disconnect")}</button></div>`;
     return `<div class="ai-menu ${ai.menu.kind}" role="menu"><div class="ai-menu-title">${title}</div>${
       items.length
         ? items.map((item, at) => `<button type="button" role="menuitem" class="ai-menu-item${at === active ? " active" : ""}${item.piece ? " piece" : ""}" data-pick="${escapeHtml(item.id)}"><span class="ai-menu-l">${escapeHtml(item.label)}</span><span class="ai-menu-h">${escapeHtml(item.hint)}</span>${item.on ? `<span class="ai-menu-on">${ICONS.check}</span>` : ""}</button>`).join("")
@@ -689,6 +740,7 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
       return render();
     }
     if (button.dataset.pick) return pick(button.dataset.pick);
+    if (button.dataset.decide) return decide(button.closest("[data-approval]")?.dataset.approval ?? "", button.dataset.decide);
     if (button.dataset.trail) {
       const message = ai.messages[Number(button.dataset.trail)];
       const open = message.live ? message.trailOpen !== false : Boolean(message.trailOpen);
@@ -878,6 +930,8 @@ export function startAi({ base, state, refresh, toast, showProposal = () => {} }
           if (step) Object.assign(step, { done: true, error: event.error });
         }
         if (event.type === "image") reply.images.push(event.data);
+        if (event.type === "approval") reply.approval = { id: event.id, text: event.text, detail: event.detail, sessionAllowed: event.sessionAllowed, state: "pending" };
+        if (event.type === "approval_done" && reply.approval?.id === event.id) reply.approval.state = event.allowed ? "allowed" : "denied";
         if (event.type === "drew") {
           reply.drew = [...reply.drew.filter((item) => item.screen !== event.screen || item.version !== event.version), event];
           refresh(true).catch(() => {});
