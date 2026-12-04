@@ -4216,8 +4216,21 @@ world.addEventListener("contextmenu", (event) => {
   if (head) tabs.sectionMenu(event, head.parentElement.dataset.section);
 });
 
+let followingAgent = false;
+
+function stopFollowingAgent() {
+  followingAgent = false;
+}
+
+function followAgent(activity) {
+  if (!followingAgent || state.overlay || state.focus !== focusProposal) return;
+  if (proposalById(focusProposal)?.screens[activity.screen] === undefined) return;
+  focusOn(focusProposal, viewport.clientWidth > 900 ? 320 : 0);
+}
+
 async function agentDrew(activity) {
   await refresh(true).catch(() => {});
+  followAgent(activity);
   const placed = state.placed.find((entry) => entry.item.screen.id === activity.screen && entry.item.version === activity.version);
   if (!placed) return;
   placed.element.classList.remove("arrived");
@@ -4628,9 +4641,15 @@ if (focusProposal) {
     if (phone() && !location.hash) openProposalReader(focusProposal);
     else if (first) select(first.item);
     if (isClosed(linked)) toast(t("{label}: this proposal opens read-only, with the versions it pinned.", { label: closedLabel(linked) }));
+  } else if (linked && !shared && !isClosed(linked)) {
+    state.focus = focusProposal;
+    render();
   } else if (!shared) {
     toast(linked ? t("This proposal has no screens here.") : t("This proposal doesn't exist here."));
   }
+  followingAgent = !shared && Boolean(proposalById(focusProposal)) && !isClosed(proposalById(focusProposal));
+  viewport.addEventListener("pointerdown", stopFollowingAgent, { capture: true });
+  viewport.addEventListener("wheel", stopFollowingAgent, { capture: true, passive: true });
 }
 live = shared ? null : startLive({
   base: BASE,
@@ -4678,8 +4697,13 @@ if (me.ai && !cannotEdit()) {
   });
 }
 if (aiPanel && state.selected) $("#ask-input").placeholder = t("Ask the AI about screen {number}…", { number: state.selected.screen.number });
-function openFromHash() {
-  const deep = location.hash.match(/^#([\w-]+)\/v(\d+)$/);
+async function openFromHash() {
+  const hash = location.hash;
+  const deep = hash.match(/^#([\w-]+)\/v(\d+)$/);
+  if (deep && !screenById(deep[1])) {
+    await refresh(true).catch(() => {});
+    if (location.hash !== hash) return;
+  }
   if (!deep || !screenById(deep[1])) {
     if (state.overlay) closeOverlay();
     return;
