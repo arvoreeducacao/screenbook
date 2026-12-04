@@ -3897,7 +3897,7 @@ if (focusProposal) {
   } else if (!shared) {
     toast(linked ? t("This proposal has no screens here.") : t("This proposal doesn't exist here."));
   }
-  followingAgent = !shared;
+  followingAgent = !shared && Boolean(proposalById(focusProposal)) && !isClosed(proposalById(focusProposal));
   viewport.addEventListener("pointerdown", stopFollowingAgent, { capture: true });
   viewport.addEventListener("wheel", stopFollowingAgent, { capture: true, passive: true });
 }
@@ -3948,8 +3948,12 @@ if (me.ai && !cannotEdit()) {
 }
 if (aiPanel && state.selected) $("#ask-input").placeholder = t("Ask the AI about screen {number}…", { number: state.selected.screen.number });
 async function openFromHash() {
-  const deep = location.hash.match(/^#([\w-]+)\/v(\d+)$/);
-  if (deep && !screenById(deep[1])) await refresh(true).catch(() => {});
+  const hash = location.hash;
+  const deep = hash.match(/^#([\w-]+)\/v(\d+)$/);
+  if (deep && !screenById(deep[1])) {
+    await refresh(true).catch(() => {});
+    if (location.hash !== hash) return;
+  }
   if (!deep || !screenById(deep[1])) {
     if (state.overlay) closeOverlay();
     return;
