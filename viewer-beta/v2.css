@@ -362,7 +362,7 @@ body.v2 #viewport { background-size: 20px 20px; }
 .mini.desktop .mini-screen { border-radius: 2px; }
 .mini-screen img { display: block; width: 100%; height: auto; }
 body.v2 .flow-pill { position: absolute; left: calc(6px * var(--inv, 1)); top: calc(6px * var(--inv, 1)); z-index: 4; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px 0 5px; border-radius: 5px; background: var(--accent); color: #fff; font: 600 11px var(--font); white-space: nowrap; transform: scale(var(--inv, 1)); transform-origin: 0 0; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); cursor: pointer; }
-body.v2 .frame.has-flow .prev-btn, body.v2 .frame.has-flow .lineage { top: calc(32px * var(--inv, 1)); }
+body.v2 .frame.has-flow .prev-btn { top: calc(32px * var(--inv, 1)); }
 body.v2 .flow-pill svg { width: 11px; height: 11px; }
 body.v2 .flow-pill:hover { background: #0A85E0; }
 body.v2 #viewport.tiny .flow-pill { width: 20px; padding: 0; justify-content: center; }
