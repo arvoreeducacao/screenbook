@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { isPrivateAddress, publicAddress, pinnedLookup, fetchPublic, keepToPublicNetwork } from "../src/public-network.js";
+import { answerHeaders, isPrivateAddress, publicAddress, pinnedLookup, fetchPublic, keepToPublicNetwork } from "../src/public-network.js";
 
 const resolver = (table, calls = []) => async (host) => {
   calls.push(host);
@@ -95,4 +95,12 @@ test("the page answers public requests from the pinned fetch and aborts the rest
   let closed = false;
   socketHandler({ close: () => (closed = true) });
   assert.ok(closed);
+});
+
+test("a public answer keeps each cookie apart and drops the encoding headers", () => {
+  assert.deepEqual(answerHeaders({ "set-cookie": ["a=1", "b=2"], "content-type": "image/png", "content-encoding": "gzip", "content-length": "3", vary: ["accept", "origin"] }), {
+    "set-cookie": "a=1\nb=2",
+    "content-type": "image/png",
+    vary: "accept, origin",
+  });
 });

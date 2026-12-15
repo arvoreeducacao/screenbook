@@ -80,6 +80,14 @@ export function pinnedLookup(resolve = lookup) {
   };
 }
 
+export function answerHeaders(headers) {
+  return Object.fromEntries(
+    Object.entries(headers)
+      .filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name.toLowerCase()))
+      .map(([name, value]) => [name, Array.isArray(value) ? value.join(name.toLowerCase() === "set-cookie" ? "\n" : ", ") : String(value)]),
+  );
+}
+
 export async function fetchPublic(raw, { method = "GET", headers = {}, body = null, resolve = lookup } = {}) {
   const url = new URL(raw);
   if (url.protocol !== "http:" && url.protocol !== "https:") throw blocked(url.protocol);
@@ -97,12 +105,7 @@ export async function fetchPublic(raw, { method = "GET", headers = {}, body = nu
         chunks.push(chunk);
       });
       incoming.on("end", () => {
-        const kept = Object.fromEntries(
-          Object.entries(incoming.headers)
-            .filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name))
-            .map(([name, value]) => [name, Array.isArray(value) ? value.join(", ") : String(value)]),
-        );
-        resolveFetch({ status: incoming.statusCode, headers: kept, body: Buffer.concat(chunks) });
+        resolveFetch({ status: incoming.statusCode, headers: answerHeaders(incoming.headers), body: Buffer.concat(chunks) });
       });
       incoming.on("error", reject);
     });
