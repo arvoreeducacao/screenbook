@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPrivateAddress, isPublicUrl, keepToPublicNetwork } from "../src/public-network.js";
+import { createServer } from "node:http";
+import { isPrivateAddress, publicAddress, pinnedLookup, fetchPublic, keepToPublicNetwork } from "../src/public-network.js";
 
-const resolver = (table) => async (host) => {
+const resolver = (table, calls = []) => async (host) => {
+  calls.push(host);
   if (!(host in table)) throw new Error("ENOTFOUND");
   return table[host].map((address) => ({ address }));
 };
@@ -17,23 +19,47 @@ test("internal, loopback, metadata and mapped addresses are private", () => {
   assert.ok(isPrivateAddress("not-an-ip"));
 });
 
-test("a url passes only when every address it resolves to is public", async () => {
+test("a host passes only when every address it resolves to is public", async () => {
   const resolve = resolver({ "cdn.example.com": ["93.184.216.34"], "inside.example.com": ["10.0.0.5"], "mixed.example.com": ["93.184.216.34", "10.0.0.5"] });
-  assert.ok(await isPublicUrl("https://cdn.example.com/a.png", resolve));
-  assert.ok(await isPublicUrl("data:image/png;base64,AAAA", resolve));
-  assert.ok(await isPublicUrl("about:blank", resolve));
-  assert.ok(!(await isPublicUrl("http://inside.example.com/", resolve)));
-  assert.ok(!(await isPublicUrl("http://mixed.example.com/", resolve)));
-  assert.ok(!(await isPublicUrl("http://unknown.example.com/", resolve)));
-  assert.ok(!(await isPublicUrl("http://169.254.169.254/latest/meta-data/", resolve)));
-  assert.ok(!(await isPublicUrl("http://[::1]:4600/api/me", resolve)));
-  assert.ok(!(await isPublicUrl("http://localhost:4600/", resolve)));
-  assert.ok(!(await isPublicUrl("http://app.localhost/", resolve)));
-  assert.ok(!(await isPublicUrl("file:///etc/passwd", resolve)));
-  assert.ok(!(await isPublicUrl("ftp://cdn.example.com/", resolve)));
+  assert.deepEqual(await publicAddress("cdn.example.com", resolve), { address: "93.184.216.34", family: 4 });
+  assert.deepEqual(await publicAddress("8.8.8.8", resolve), { address: "8.8.8.8", family: 4 });
+  for (const host of ["inside.example.com", "mixed.example.com", "unknown.example.com", "169.254.169.254", "[::1]", "localhost", "app.localhost", ""]) {
+    await assert.rejects(publicAddress(host, resolve), undefined, host);
+  }
 });
 
-test("the page lets public requests through and aborts the rest and every websocket", async () => {
+test("the connection uses the very address that was checked, resolving once", async () => {
+  const calls = [];
+  const lookup = pinnedLookup(resolver({ "cdn.example.com": ["93.184.216.34"] }, calls));
+  const one = await new Promise((done) => lookup("cdn.example.com", {}, (error, address, family) => done({ error, address, family })));
+  assert.deepEqual(one, { error: null, address: "93.184.216.34", family: 4 });
+  const all = await new Promise((done) => lookup("cdn.example.com", { all: true }, (error, list) => done({ error, list })));
+  assert.deepEqual(all, { error: null, list: [{ address: "93.184.216.34", family: 4 }] });
+  assert.deepEqual(calls, ["cdn.example.com", "cdn.example.com"]);
+  const refused = await new Promise((done) => pinnedLookup(resolver({ "rebind.example.com": ["127.0.0.1"] }))("rebind.example.com", {}, (error) => done(error)));
+  assert.equal(refused.code, "SCREENBOOK_BLOCKED");
+});
+
+test("a fetch never reaches a private address, by name or by number", async () => {
+  let hits = 0;
+  const inside = createServer((request, response) => {
+    hits += 1;
+    response.end("secret");
+  });
+  await new Promise((done) => inside.listen(0, "127.0.0.1", done));
+  const { port } = inside.address();
+  try {
+    await assert.rejects(fetchPublic(`http://127.0.0.1:${port}/`));
+    await assert.rejects(fetchPublic(`http://rebind.example.com:${port}/`, { resolve: resolver({ "rebind.example.com": ["127.0.0.1"] }) }));
+    await assert.rejects(fetchPublic(`http://localhost:${port}/`));
+    await assert.rejects(fetchPublic("file:///etc/passwd"));
+    assert.equal(hits, 0);
+  } finally {
+    inside.close();
+  }
+});
+
+test("the page answers public requests from the pinned fetch and aborts the rest and every websocket", async () => {
   const calls = [];
   let handler = null;
   let socketHandler = null;
@@ -45,11 +71,27 @@ test("the page lets public requests through and aborts the rest and every websoc
       socketHandler = fn;
     },
   };
-  await keepToPublicNetwork(page, resolver({ "cdn.example.com": ["93.184.216.34"] }));
-  const route = (url) => ({ request: () => ({ url: () => url }), continue: async () => calls.push(["continue", url]), abort: async (reason) => calls.push(["abort", url, reason]) });
+  const fetcher = async (url) => {
+    if (url.includes("10.0.0.1")) throw new Error("blocked");
+    return { status: 200, headers: { "content-type": "image/png" }, body: Buffer.from("png") };
+  };
+  await keepToPublicNetwork(page, { fetcher });
+  const route = (url) => ({
+    request: () => ({ url: () => url, method: () => "GET", allHeaders: async () => ({}), postDataBuffer: () => null }),
+    continue: async () => calls.push(["continue", url]),
+    fulfill: async (response) => calls.push(["fulfill", url, response.status]),
+    abort: async (reason) => calls.push(["abort", url, reason]),
+  });
   await handler(route("https://cdn.example.com/a.png"));
   await handler(route("http://10.0.0.1/"));
-  assert.deepEqual(calls, [["continue", "https://cdn.example.com/a.png"], ["abort", "http://10.0.0.1/", "blockedbyclient"]]);
+  await handler(route("data:image/png;base64,AAAA"));
+  await handler(route("file:///etc/passwd"));
+  assert.deepEqual(calls, [
+    ["fulfill", "https://cdn.example.com/a.png", 200],
+    ["abort", "http://10.0.0.1/", "blockedbyclient"],
+    ["continue", "data:image/png;base64,AAAA"],
+    ["abort", "file:///etc/passwd", "blockedbyclient"],
+  ]);
   let closed = false;
   socketHandler({ close: () => (closed = true) });
   assert.ok(closed);

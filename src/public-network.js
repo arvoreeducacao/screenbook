@@ -48,30 +48,92 @@ export function isPrivateAddress(address) {
   return true;
 }
 
-export async function isPublicUrl(raw, resolve = lookup) {
-  let url;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (INLINE_SCHEMES.has(url.protocol)) return true;
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (!host || host === "localhost" || host.endsWith(".localhost")) return false;
-  if (isIP(host)) return !isPrivateAddress(host);
-  try {
-    const addresses = await resolve(host, { all: true, verbatim: true });
-    return addresses.length > 0 && addresses.every((entry) => !isPrivateAddress(entry.address));
-  } catch {
-    return false;
-  }
+const MAX_BODY_BYTES = 25 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 15000;
+const DROPPED_REQUEST_HEADERS = new Set(["accept-encoding", "connection", "content-length", "host", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"]);
+const DROPPED_RESPONSE_HEADERS = new Set(["connection", "content-encoding", "content-length", "keep-alive", "transfer-encoding"]);
+
+function blocked(host) {
+  return Object.assign(new Error(`${host} is not a public address`), { code: "SCREENBOOK_BLOCKED" });
 }
 
-export async function keepToPublicNetwork(page, resolve = lookup) {
+export async function publicAddress(hostname, resolve = lookup) {
+  const host = String(hostname ?? "").replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost")) throw blocked(host);
+  const literal = isIP(host);
+  if (literal) {
+    if (isPrivateAddress(host)) throw blocked(host);
+    return { address: host, family: literal };
+  }
+  const addresses = await resolve(host, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some((entry) => isPrivateAddress(entry.address))) throw blocked(host);
+  const [first] = addresses;
+  return { address: first.address, family: first.family ?? isIP(first.address) };
+}
+
+export function pinnedLookup(resolve = lookup) {
+  return (hostname, options, callback) => {
+    publicAddress(hostname, resolve).then(
+      (found) => (options?.all ? callback(null, [found]) : callback(null, found.address, found.family)),
+      (error) => callback(error),
+    );
+  };
+}
+
+export async function fetchPublic(raw, { method = "GET", headers = {}, body = null, resolve = lookup } = {}) {
+  const url = new URL(raw);
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw blocked(url.protocol);
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host)) await publicAddress(host, resolve);
+  const { request } = await import(url.protocol === "https:" ? "node:https" : "node:http");
+  const sent = Object.fromEntries(Object.entries(headers).filter(([name]) => !DROPPED_REQUEST_HEADERS.has(name.toLowerCase())));
+  return new Promise((resolveFetch, reject) => {
+    const outgoing = request(url, { method, headers: sent, lookup: pinnedLookup(resolve), timeout: FETCH_TIMEOUT_MS }, (incoming) => {
+      const chunks = [];
+      let size = 0;
+      incoming.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) return outgoing.destroy(new Error("response too large"));
+        chunks.push(chunk);
+      });
+      incoming.on("end", () => {
+        const kept = Object.fromEntries(
+          Object.entries(incoming.headers)
+            .filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name))
+            .map(([name, value]) => [name, Array.isArray(value) ? value.join(", ") : String(value)]),
+        );
+        resolveFetch({ status: incoming.statusCode, headers: kept, body: Buffer.concat(chunks) });
+      });
+      incoming.on("error", reject);
+    });
+    outgoing.on("timeout", () => outgoing.destroy(new Error("request timed out")));
+    outgoing.on("error", reject);
+    outgoing.end(body ?? undefined);
+  });
+}
+
+export async function keepToPublicNetwork(page, { resolve = lookup, fetcher = fetchPublic } = {}) {
   await page.route("**/*", async (route) => {
-    if (await isPublicUrl(route.request().url(), resolve)) return route.continue();
-    return route.abort("blockedbyclient");
+    const request = route.request();
+    let protocol;
+    try {
+      protocol = new URL(request.url()).protocol;
+    } catch {
+      return route.abort("blockedbyclient");
+    }
+    if (INLINE_SCHEMES.has(protocol)) return route.continue();
+    if (protocol !== "http:" && protocol !== "https:") return route.abort("blockedbyclient");
+    try {
+      const response = await fetcher(request.url(), {
+        method: request.method(),
+        headers: await request.allHeaders(),
+        body: request.postDataBuffer(),
+        resolve,
+      });
+      return route.fulfill(response);
+    } catch {
+      return route.abort("blockedbyclient");
+    }
   });
   await page.routeWebSocket(/.*/, (socket) => socket.close());
 }
