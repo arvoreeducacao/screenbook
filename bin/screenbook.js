@@ -100,15 +100,29 @@ if (command === "init") {
   const { authFromEnvironment, createAuth } = await import("../src/auth.js");
   const { singleWriter } = await import("../src/store/single-writer.js");
   const { repoAccess, repoPeople } = await import("../src/github-app.js");
+  const { serveAccess, isLocalHost } = await import("../src/serve-access.js");
   const settings = authFromEnvironment();
-  const canRead = process.env.SCREENBOOK_ACCESS_REPO ? repoAccess({ repo: process.env.SCREENBOOK_ACCESS_REPO }) : store.canRead?.bind(store);
-  const people = process.env.SCREENBOOK_ACCESS_REPO ? repoPeople({ repo: process.env.SCREENBOOK_ACCESS_REPO }) : null;
+  const accessRepo = process.env.SCREENBOOK_ACCESS_REPO || null;
+  let canRead;
+  try {
+    ({ canRead } = serveAccess({
+      host: values.host,
+      login: Boolean(settings),
+      accessRepo,
+      repoCheck: accessRepo ? repoAccess({ repo: accessRepo }) : null,
+      storeCheck: store.canRead?.bind(store) ?? null,
+    }));
+  } catch (error) {
+    process.stderr.write(`screenbook: ${error.message}\n`);
+    process.exit(1);
+  }
+  const people = accessRepo ? repoPeople({ repo: accessRepo }) : null;
   const auth = settings ? createAuth({ ...settings, canRead }) : null;
   const notice = process.env.SCREENBOOK_READ_ONLY?.trim() || null;
   const { frozenStore } = await import("../src/store/frozen.js");
   const single = store.kind === "github" ? store : singleWriter(store);
   const written = notice ? frozenStore(single, notice) : single;
-  const local = ["127.0.0.1", "localhost", "::1"].includes(values.host);
+  const local = isLocalHost(values.host);
   const { createAi } = await import("../src/ai/index.js");
   const ai = !notice && (auth || local) && process.env.SCREENBOOK_AI !== "off"
     ? createAi({ store: written, secret: process.env.SCREENBOOK_SESSION_SECRET, origin: () => `http://127.0.0.1:${server.address().port}` })

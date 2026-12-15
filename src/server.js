@@ -228,7 +228,7 @@ let shooting = Promise.resolve();
 
 async function defaultShot(html, size) {
   const { screenshot } = await import("./render.js");
-  return screenshot(html, size);
+  return screenshot(html, { ...size, publicNetworkOnly: true });
 }
 
 function reshoot(book, id, version, needed, takeShot) {

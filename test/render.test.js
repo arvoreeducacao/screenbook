@@ -39,3 +39,23 @@ test("shrinks a png into a webp thumbnail, never wider than asked", { skip: !has
   const same = await thumbnail(small, { width: 640 });
   assert.equal(same.subarray(8, 12).toString(), "WEBP");
 });
+
+test("a server shot cannot reach the internal network", { skip: !hasChrome && "no Chrome on this machine" }, async () => {
+  const { createServer } = await import("node:http");
+  let hits = 0;
+  const inside = createServer((request, response) => {
+    hits += 1;
+    response.end("secret");
+  });
+  await new Promise((resolve) => inside.listen(0, "127.0.0.1", resolve));
+  const { port } = inside.address();
+  try {
+    const html = `<!doctype html><body><img src="http://127.0.0.1:${port}/a.png"><script>fetch("http://127.0.0.1:${port}/b").catch(() => {})</script></body>`;
+    await screenshot(html, { width: 120, height: 80, publicNetworkOnly: true });
+    assert.equal(hits, 0);
+    await screenshot(html, { width: 120, height: 80 });
+    assert.ok(hits > 0);
+  } finally {
+    inside.close();
+  }
+});

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { SHOT_SCALE } from "../viewer-beta/shot.js";
+import { keepToPublicNetwork } from "./public-network.js";
 
 const CHROME_PATHS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -44,9 +45,10 @@ function fontsNotEmbedded() {
   return [...missing].slice(0, 12);
 }
 
-export async function capture(html, { width, height, fullPage = false, scale = SHOT_SCALE } = {}) {
+export async function capture(html, { width, height, fullPage = false, scale = SHOT_SCALE, publicNetworkOnly = false } = {}) {
   const page = await (await browser()).newPage({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: "light" });
   try {
+    if (publicNetworkOnly) await keepToPublicNetwork(page);
     await page.setContent(html, { waitUntil: "load", timeout: 15000 });
     await page.evaluate(() => document.fonts?.ready);
     const fonts = await page.evaluate(fontsNotEmbedded);

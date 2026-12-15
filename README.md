@@ -114,13 +114,14 @@ docker run -p 4600:4600 \
   screenbook
 ```
 
-`screenbook create-github-app --org <org> --url <public url>` creates one GitHub App that handles both the login and, for a GitHub store, the writes. A Kubernetes example (Deployment, Service, Ingress, IRSA service account for S3) is in [`deploy/kubernetes.yaml`](deploy/kubernetes.yaml).
+`screenbook create-github-app --org <org> --url <public url>` creates one GitHub App that handles both the login and, for a GitHub store, the writes. Screenshots taken by the server load only public addresses: a screen cannot reach `localhost`, private ranges or cloud metadata from it. A Kubernetes example (Deployment, Service, Ingress, IRSA service account for S3) is in [`deploy/kubernetes.yaml`](deploy/kubernetes.yaml).
 
 | Variable | What it does |
 |---|---|
 | `SCREENBOOK_STORE` | Where the screens live (`dir:`, `s3://`, `https://`). Same as `--store`. |
-| `SCREENBOOK_GITHUB_CLIENT_ID`, `SCREENBOOK_GITHUB_CLIENT_SECRET`, `SCREENBOOK_SESSION_SECRET` | Turn on GitHub login. Without them the server has no login and binds to `127.0.0.1`. |
-| `SCREENBOOK_ACCESS_REPO` | `owner/repo`: only people who can read this repository get in. |
+| `SCREENBOOK_GITHUB_CLIENT_ID`, `SCREENBOOK_GITHUB_CLIENT_SECRET`, `SCREENBOOK_SESSION_SECRET` | Turn on GitHub login. Without them the server has no login and only starts on `127.0.0.1`, `localhost` or `::1`. |
+| `SCREENBOOK_ACCESS_REPO` | `owner/repo`: only people who can read this repository get in. Needs `SCREENBOOK_GITHUB_APP_ID` and `SCREENBOOK_GITHUB_APP_PRIVATE_KEY`. With login on, the server refuses to start unless it can check access through this repository or a GitHub store. |
+| `SCREENBOOK_ALLOW_ANONYMOUS` | `1` starts a server with no login on any address. Anyone who reaches it can read and write; use it only behind your own access control. |
 | `SCREENBOOK_TRUSTED_APPS` | Comma-separated GitHub App logins (`my-agents[bot]`) that may read the Screenbook with an installation token. Needs `SCREENBOOK_ACCESS_REPO`. Empty or unset: apps are refused. |
 | `SCREENBOOK_PUBLIC_URL` | The public address, for login callbacks and links. |
 | `SCREENBOOK_GITHUB_APP_ID`, `SCREENBOOK_GITHUB_APP_PRIVATE_KEY` | GitHub App credentials, for a GitHub store. |
